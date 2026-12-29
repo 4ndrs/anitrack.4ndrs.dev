@@ -135,3 +135,5 @@ footer small { flex-basis: 100%; font-size: inherit; }
 .privacy li { margin: 12px 0; padding-left: 4px; }
 .privacy strong { color: #f3f6f9; }
 .privacy code { font-size: .93em; }
+.privacy h3 { margin: 24px 0 0; font-size: 1rem; }
+.privacy h3 ~ p { margin-top: 8px; font-size: .9375rem; }
