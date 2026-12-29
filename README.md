@@ -45,3 +45,29 @@ The [roadmap](https://github.com/4ndrs/anitrack.4ndrs.dev/issues/1) tracks the
 No AniList account, credentials or Vercel project are needed to contribute.
 
 See [working on the site](AGENTS.md) for review steps.
+
+## Try browser sign-in locally
+
+With Node.js 24.2 or newer, run `node signin/trial.ts` from this checkout.
+It prints the port to use with the [desktop trial](https://github.com/4ndrs/anitrack/issues/64).
+Keep it running until you close the trial app, then press Ctrl+C. Use only
+the two sample accounts. No AniList application, password or token is needed.
+
+The server listens on the IPv4 loopback interface. The desktop keeps a random
+verifier in memory. The browser binds the attempt when you select Continue.
+After sample approval, compare the number with the app. The return link only
+wakes the waiting app. Choosing a one-time code disables automatic redemption.
+The app must prove it started the attempt either way. It checks the sample
+profile before asking you to confirm.
+
+An attempt lasts up to five minutes, with at most one minute after approval.
+The server keeps temporary state in one process. It drops a claim before
+exchanging it, even if the exchange fails. Stopping the server discards all
+outstanding attempts. The sample provider accepts each synthetic access token
+once to return a fictional identity.
+
+This code runs outside `public/` and has no Vercel route. Keep the existing
+manual desktop login for real accounts. Before a live trial, review provider
+support, the privacy notice and hosting logs. A hosted implementation needs
+HTTPS, server-only configuration, protected short-lived shared storage with
+atomic claims, and explicit deployment approval. See the [security review](https://github.com/4ndrs/anitrack.4ndrs.dev/pull/16).

@@ -1,4 +1,5 @@
 {
+  "type": "module",
   "name": "anitrack-website",
   "private": true,
   "scripts": {
