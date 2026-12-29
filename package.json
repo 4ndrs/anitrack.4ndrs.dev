@@ -1,0 +1,10 @@
+{
+  "name": "anitrack-website",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

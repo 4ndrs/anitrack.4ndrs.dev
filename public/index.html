@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AniTrack — AniList for macOS and Linux</title>
+  <meta name="description" content="My desktop AniList client for macOS and Linux. Browse anime covers, track episodes offline and sync with AniList.">
+  <link rel="icon" href="media/anitrack.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="gallery.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="media/anitrack.svg" alt="" width="40" height="40">AniTrack</div>
+    <nav aria-label="Main">
+      <a href="#install">Install ↓</a>
+      <a href="https://github.com/4ndrs/anitrack">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>My AniList client for macOS and Linux.</h1>
+    <p>I got tired of fighting with the tools I used to track anime, so one evening after work I decided to build my own. It started as an experiment with agentic coding, and now I use it on both my MacBook and my Gentoo desktop.</p>
+
+    <div class="gallery" role="group" aria-label="AniTrack screenshots">
+      <figure>
+        <a class="preview" href="media/library.png" aria-label="Enlarge screenshot" aria-describedby="current-image">
+          <img id="current-image" src="media/library.png" alt="The Completed tab with six anime covers and their episode counts" width="1280" height="800">
+        </a>
+        <figcaption>
+          <span aria-live="polite" aria-atomic="true">01 / 04 · The Completed tab.</span>
+          <span class="steps" hidden>
+            <button type="button" aria-label="Previous screenshot">←</button>
+            <button type="button" aria-label="Next screenshot">→</button>
+          </span>
+        </figcaption>
+      </figure>
+      <div class="thumbnails">
+        <a href="media/library.png" data-caption="The Completed tab.">
+          <img src="media/library.png" alt="">Library
+        </a>
+        <a href="media/details.png" data-caption="A closer look at Frieren."
+           data-alt="Frieren’s details panel with episode progress, score and synopsis">
+          <img src="media/details.png" alt="">Details
+        </a>
+        <a href="media/editor.png" data-caption="Editing an entry in a separate window."
+           data-alt="Entry editor showing dates, score, episode progress and notes for Frieren">
+          <img src="media/editor.png" alt="">Editor
+        </a>
+        <a href="media/catalog.png" data-caption="Looking up A Silent Voice on AniList."
+           data-alt="Find anime showing A Silent Voice with Planning selected">
+          <img src="media/catalog.png" alt="">Find anime
+        </a>
+      </div>
+    </div>
+
+    <section id="install">
+      <h2>Install</h2>
+      <nav aria-label="Installation guides">
+        <a href="https://github.com/4ndrs/anitrack#macos-with-homebrew">macOS · Homebrew</a>
+        <a href="https://github.com/4ndrs/anitrack#appimage-on-x86_64">Linux · AppImage</a>
+        <a href="https://github.com/4ndrs/anitrack#gentoo-overlay">Gentoo</a>
+        <a href="https://github.com/4ndrs/anitrack#build-from-source">Build from source</a>
+      </nav>
+      <p>After your first sync, you can track episodes and write notes offline.
+        Sync again to send your changes to AniList. AniTrack keeps your access token
+        in the macOS Keychain or your Linux desktop keyring.</p>
+    </section>
+
+    <section>
+      <h2>About this project</h2>
+      <p>I wanted something that opened instantly, synced quickly, and made browsing my library a pleasure. I’ve always loved how much personality anime covers bring to a collection, so I wanted them to take center stage.</p>
+      <p>There’s still plenty to explore and improve, but I’m already pretty happy with what I have. :)</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>Built with Rust and Slint · <a href="https://4ndrs.dev">4ndrs.dev</a></span>
+    <nav aria-label="More about AniTrack">
+      <a href="https://github.com/4ndrs/anitrack#connect-to-anilist">Connect to AniList ↗</a>
+      <a href="https://github.com/4ndrs/anitrack/releases">Release notes ↗</a>
+    </nav>
+  </footer>
+  <dialog aria-label="Enlarged screenshot">
+    <form method="dialog">
+      <a target="_blank" rel="noopener" href="media/library.png">Open original ↗</a>
+      <button autofocus>Close ×</button>
+    </form>
+  </dialog>
+</body>
+</html>

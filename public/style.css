@@ -1,0 +1,123 @@
+:root {
+  color-scheme: dark;
+  --line: #343b46;
+  --accent: #90d3ff;
+  --muted: #a7b6c8;
+  background: #0b1016 radial-gradient(ellipse at 50% 35%, #263d55, #111923 50%, #0b1016 79%) no-repeat;
+  color: #f3f6f9;
+  font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { width: min(90%, 1100px); margin: auto; padding-bottom: 32px; }
+h1, h2, p, figure { margin: 0; }
+h1 { font-size: clamp(1.44rem, 3vw, 2.25rem); letter-spacing: -.045em; line-height: 1.2; font-weight: 500; }
+h2 { font-size: 1.25rem; letter-spacing: -.035em; line-height: 1.1; }
+p { max-width: 72ch; color: #bac8d9; margin-top: 12px; line-height: 1.6; text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+button { color: inherit; font: inherit; background: none; padding: 0; border: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+img { display: block; max-width: 100%; }
+
+header, footer, nav, .brand, figcaption, dialog form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+header { padding: 27px 0 32px; font-size: .875rem; }
+.brand { font-size: 1.375rem; font-weight: 650; letter-spacing: -.03em; gap: 9px; }
+nav { justify-content: flex-start; }
+header a, footer nav a { text-decoration: none; }
+a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+
+.gallery { margin-top: 26px; }
+figure { min-width: 0; }
+.preview {
+  display: block;
+  background: #101823;
+  border-radius: 10px;
+  box-shadow: 0 22px 50px #01060e66, 0 0 0 1px #ffffff22;
+  cursor: zoom-in;
+}
+.preview img, .thumbnails img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  object-fit: contain;
+  border-radius: inherit;
+}
+figcaption { color: #c8d6e5; margin-top: 15px; font-size: .875rem; flex-wrap: nowrap; gap: 8px; }
+.steps { flex-shrink: 0; white-space: nowrap; }
+.steps button {
+  width: 38px;
+  height: 38px;
+  font-size: 1.2rem;
+  border: 1px solid #7c8fa6;
+  border-radius: 50%;
+}
+.steps button:hover { background: var(--line); }
+
+.thumbnails {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  max-width: 480px;
+  margin: 18px auto 0;
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.thumbnails > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  text-align: center;
+}
+.thumbnails img { background: #101823; border-radius: 5px; }
+.thumbnails [aria-pressed=true] img { outline: 2px solid var(--accent); outline-offset: 3px; }
+.thumbnails > :hover, .thumbnails [aria-pressed=true], #install nav { color: var(--accent); }
+
+section, footer { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 26px; }
+#install { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 34px; }
+#install nav { gap: 10px 24px; }
+#install p { flex-basis: 100%; margin: 0; font-size: .9375rem; }
+footer { margin-top: 38px; padding-top: 22px; color: var(--muted); font-size: .8125rem; }
+
+dialog {
+  color: inherit;
+  background: #0b1119;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  max-width: 96%;
+}
+dialog::backdrop { background: #040911dd; }
+dialog form { font-size: .9375rem; padding: 4px 5px 16px; }
+dialog img { max-height: calc(100dvh - 8rem); margin: auto; }
+dialog button:hover { text-decoration: underline; }
+
+@media (min-width: 62rem) {
+  .gallery { display: grid; grid-template-columns: 1fr 126px; gap: 26px; }
+  .thumbnails {
+    grid-template-columns: 1fr;
+    align-content: space-between;
+    margin: 0 0 53px;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 35rem) {
+  body { width: calc(100% - 32px); }
+  header { padding: 20px 0 28px; }
+  .brand { font-size: 1.125rem; gap: 5px; }
+  .brand img { width: 31px; height: auto; }
+  nav { column-gap: 14px; }
+  .thumbnails { gap: 11px; font-size: .75rem; }
+  figcaption { font-size: .8125rem; }
+  #install nav { gap: 8px 17px; font-size: .9375rem; }
+}
