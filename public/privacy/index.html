@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy — AniTrack</title>
+  <meta name="description" content="What AniTrack saves on your computer, what it sends to AniList, and how to remove your data.">
+  <link rel="icon" href="../media/anitrack.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="privacy" id="top">
+  <header>
+    <div class="brand"><img src="../media/anitrack.svg" alt="" width="40" height="40">AniTrack</div>
+    <a href="../index.html">← Back to AniTrack</a>
+  </header>
+
+  <main>
+    <time datetime="2026-12-29">Last updated December 29, 2026</time>
+    <h1>Privacy</h1>
+    <p>AniTrack keeps a copy of your library on your computer and syncs directly with AniList. Your library and access token never pass through this website.</p>
+    <nav aria-label="On this page">
+      <a href="#device">On your computer</a>
+      <a href="#anilist">AniList</a>
+      <a href="#remove">Remove your data</a>
+      <a href="#site">This website</a>
+      <a href="#contact">Contact</a>
+    </nav>
+
+    <section id="device">
+      <h2>On your computer</h2>
+      <p>To let you browse and edit offline, AniTrack saves your list, covers,
+        progress, scores, dates and notes in a local SQLite database. It also
+        stores your AniList account ID, settings, last sync time and pending edits.</p>
+      <p><strong>AniTrack doesn’t encrypt this database.</strong> Anyone who can
+        read the file or a backup can see its contents. Keep both private.</p>
+      <p>AniTrack saves your access token separately in macOS Keychain or your
+        Linux desktop keyring, along with your account ID, username and avatar URL.
+        The token lets the app read and change your list. You enter your password only on AniList.</p>
+    </section>
+
+    <section id="anilist">
+      <h2>What goes to AniList</h2>
+      <p>Searching <strong>My list</strong> stays on your computer.
+        <strong>Find anime</strong> sends your search to AniList, even when
+        you’re signed out. Loading covers and avatars contacts the image
+        servers AniList uses. Those servers receive your IP address.</p>
+      <p>When you connect, AniTrack sends your token to AniList to verify your
+        account. It uses that token for authenticated requests. <strong>Sync list</strong>
+        refreshes your local copy. When you edit an entry, AniTrack saves the
+        change locally and tries to send it right away, including any notes you
+        change. A later sync retries pending edits for the same account.</p>
+      <p>Adding or deleting an entry requires an online response from AniList.
+        Deleting an entry in the app removes it from your AniList account too.
+        See <a href="https://www.iubenda.com/privacy-policy/909656">AniList’s privacy policy</a>
+        for how it handles your data.</p>
+    </section>
+
+    <section id="remove">
+      <h2>How to remove your data</h2>
+      <p><strong>Save any pending edits first.</strong> If you want to keep them,
+        sync each account you’ve used and check the changes on AniList before
+        revoking access. Deleting the database loses unsent edits for all accounts.</p>
+      <ol>
+        <li><strong>Revoke access.</strong> In <a href="https://anilist.co/settings/apps">AniList’s Apps settings</a>,
+          revoke the app you authorized. Look for the name you gave it when
+          you registered it. This stops access but leaves local copies in place.</li>
+        <li><strong>Remove the saved login.</strong> Quit AniTrack. In Keychain Access
+          on macOS or your keyring manager on Linux, remove only the credential
+          for service <code>anitrack</code> and account <code>anilist</code>.</li>
+        <li><strong>Remove the offline copy.</strong> With AniTrack closed,
+          delete the AniTrack database using the <a href="https://github.com/4ndrs/anitrack#personal-data-and-backups">file locations for macOS and Linux</a>.
+          Review any backups separately. Removing local files leaves your AniList library intact.</li>
+      </ol>
+      <p>Uninstalling AniTrack can leave both the saved login and the database
+        in place. Repeat the local steps on each computer where you used the app.</p>
+    </section>
+
+    <section id="site">
+      <h2>This website</h2>
+      <p>I don’t use analytics, advertising or tracking cookies on this site.
+        The desktop app doesn’t send me usage reports. The screenshots here
+        are static images, the same for every visitor.</p>
+      <p>Vercel hosts this site. To deliver pages and protect the site from abuse,
+        it processes technical information such as your IP address, the requested
+        URL and browser details. Vercel may process data outside your country,
+        including in the US. Its <a href="https://vercel.com/legal/privacy-notice">privacy notice</a>
+        explains how it decides how long to keep this data and what
+        safeguards it uses for international transfers.</p>
+    </section>
+
+    <section id="contact">
+      <h2>Questions and privacy requests</h2>
+      <p>I’m Andres. I maintain AniTrack and run this website.</p>
+      <p>If you have any questions about privacy or want to request access to or
+        deletion of information you’ve shared with me, you can reach me at <a href="mailto:me@4ndrs.dev">me@4ndrs.dev</a>.</p>
+      <p>I don’t have access to your local library, credentials or AniList account.
+        Please don’t include your access token or database in your message.</p>
+
+      <h3>How I handle requests</h3>
+      <p>My email providers process your address and message to deliver our mail.
+        I keep our correspondence as long as needed to resolve your request
+        and meet any legal obligations.</p>
+      <p>Where the GDPR applies, I rely on my legitimate interests in keeping this
+        site secure and available and answering inquiries. I also process requests
+        when required by law.</p>
+      <p>Depending on where you live, you may be able to access, correct, copy or
+        erase your data, restrict or object to its use, or lodge a complaint
+        with your local data protection authority.</p>
+    </section>
+  </main>
+
+  <footer>
+    <a href="https://4ndrs.dev">4ndrs.dev</a>
+    <a href="#top">Back to top ↑</a>
+  </footer>
+</body>
+</html>
