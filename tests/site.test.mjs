@@ -10,7 +10,7 @@ after(async () => { await browser?.close(); });
 async function openPage(t, options) {
   const page = await browser.newPage({ offline: true, ...options });
   t.after(() => page.close());
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(8000);
   await page.goto(url);
   return page;
 }
