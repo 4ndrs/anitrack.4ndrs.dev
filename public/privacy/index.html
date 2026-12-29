@@ -57,22 +57,31 @@
 
     <section id="remove">
       <h2>How to remove your data</h2>
-      <p><strong>Save any pending edits first.</strong> If you want to keep them,
-        sync each account you’ve used and check the changes on AniList before
-        revoking access. Deleting the database loses unsent edits for all accounts.</p>
-      <ol>
-        <li><strong>Revoke access.</strong> In <a href="https://anilist.co/settings/apps">AniList’s Apps settings</a>,
-          revoke the app you authorized. Look for the name you gave it when
-          you registered it. This stops access but leaves local copies in place.</li>
-        <li><strong>Remove the saved login.</strong> Quit AniTrack. In Keychain Access
-          on macOS or your keyring manager on Linux, remove only the credential
-          for service <code>anitrack</code> and account <code>anilist</code>.</li>
-        <li><strong>Remove the offline copy.</strong> With AniTrack closed,
-          delete the AniTrack database using the <a href="https://github.com/4ndrs/anitrack#personal-data-and-backups">file locations for macOS and Linux</a>.
-          Review any backups separately. Removing local files leaves your AniList library intact.</li>
-      </ol>
+      <p>Open <strong>Account</strong> in AniTrack to manage what stays on this
+        computer. If you want to keep unsent changes, sync each account you’ve
+        used and check the changes on AniList first.</p>
+      <ul>
+        <li><strong>Disconnect</strong> removes your saved login. Anyone using
+          your computer account can still see the offline library, including
+          notes and pending edits.</li>
+        <li><strong>Clear local data</strong> removes the cached list, covers,
+          notes and pending edits for <strong>all accounts</strong> in your computer profile.
+          You can’t recover unsent changes by syncing again. Your saved login stays
+          in place. Sync again to download your library from AniList.</li>
+      </ul>
+      <p>On a shared computer, use both options. Neither changes your list on
+        AniList or revokes the app’s access. To revoke access, open
+        <a href="https://anilist.co/settings/apps">AniList’s Apps settings</a>
+        and choose the app you authorized. Revoking access leaves local copies in place.</p>
+      <p>If your version doesn’t have these controls, quit AniTrack. You can
+        remove the saved login in Keychain Access on macOS or your keyring manager
+        on Linux. Look for service <code>anitrack</code> and account <code>anilist</code>.
+        To remove the offline copy, delete the
+        <a href="https://github.com/4ndrs/anitrack#personal-data-and-backups">AniTrack database</a>
+        while the app is closed.</p>
       <p>Uninstalling AniTrack can leave both the saved login and the database
-        in place. Repeat the local steps on each computer where you used the app.</p>
+        in place. Repeat the local steps on each computer where you used the app
+        and review your backups separately.</p>
     </section>
 
     <section id="site">

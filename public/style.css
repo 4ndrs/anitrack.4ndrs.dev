@@ -131,7 +131,7 @@ footer small { flex-basis: 100%; font-size: inherit; }
 .privacy h2 { line-height: 1.3; }
 .privacy main nav { margin-top: 20px; font-size: .9375rem; gap: 8px 20px; }
 .privacy section { scroll-margin-top: 16px; }
-.privacy ol { max-width: 72ch; padding-left: 1.4em; color: #bac8d9; line-height: 1.6; }
+.privacy #remove ul { max-width: 72ch; padding-left: 1.4em; color: #bac8d9; line-height: 1.6; }
 .privacy li { margin: 12px 0; padding-left: 4px; }
 .privacy strong { color: #f3f6f9; }
 .privacy code { font-size: .93em; }

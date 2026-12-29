@@ -83,7 +83,13 @@ test('the privacy notice and contact are accessible from the footer without scri
   const removal = page.getByRole('link', { name: 'Remove your data' });
   await removal.press('Enter');
   assert.equal(new URL(page.url()).hash, '#remove');
-  assert.ok(await page.locator('#remove').isVisible());
+  const instructions = page.locator('#remove');
+  assert.ok(await instructions.isVisible());
+  for (const action of ['Disconnect', 'Clear local data']) {
+    assert.ok(await instructions.getByText(action, { exact: true }).isVisible());
+  }
+  assert.equal(await instructions.getByRole('link', { name: /Apps settings/ }).getAttribute('href'),
+               'https://anilist.co/settings/apps');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole('link', { name: 'Back to AniTrack' }).press('Enter');
   await page.getByRole('heading', { name: /My AniList client/ }).waitFor();
