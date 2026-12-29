@@ -17,12 +17,11 @@ so a new session can pick up the work. Use the [triage labels](docs/agents/triag
 
 ## Checks
 
-There is no application build yet. Check staged changes with
-`git diff --cached --check` and inspect the file list. The website workflow
-checks required documentation, ignore rules and tracked paths without secrets.
-Review relative links and confirm external links point to the intended project.
+Open `public/index.html` directly and run the [WebKit tests](README.md#check-changes).
+Keep the static page and image links usable without JavaScript. Check keyboard
+navigation, narrow and wide layouts, screenshot descriptions and installation
+paths for both platforms. Keep the tests independent of live accounts.
 
-When adding the page, document how to run it and update CI in the same PR.
-Check keyboard navigation, narrow and wide layouts, screenshot descriptions
-and the installation paths for both platforms. Keep tests independent of
-live accounts. Record any manual checks still needed.
+Run `git diff --cached --check` and inspect the file list. The website workflow
+also checks the required documentation, ignore rules and tracked paths.
+Record any manual checks still needed.
