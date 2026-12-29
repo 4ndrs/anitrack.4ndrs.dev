@@ -15,6 +15,11 @@ The icon and screenshots are from the
 under `packaging/icons` and `docs/previews`. See the
 [desktop license and notices](https://github.com/4ndrs/anitrack#license).
 
+The [privacy notice](public/privacy/index.html) covers the released desktop app
+and the static site. Review it when changing sign-in, storage, hosting or
+tracking. Verify the public `/privacy` route after deployment before linking
+to it from a desktop release.
+
 ## Check changes
 
 The tests use Node.js 24 and Playwright's WebKit browser. From the repository

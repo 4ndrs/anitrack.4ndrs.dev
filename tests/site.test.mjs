@@ -72,3 +72,19 @@ test('the page fits narrow and wide screens with the chosen screenshot in view',
     assert.ok(preview.width >= width * 0.6 && preview.height <= preview.width, 'preview at ' + width);
   }
 });
+
+test('the privacy notice and contact are accessible from the footer without scripts', async t => {
+  const page = await openPage(t, { javaScriptEnabled: false, viewport: { width: 320, height: 640 } });
+  const footer = page.getByRole('contentinfo');
+  await footer.getByRole('link', { name: 'Privacy' }).press('Enter');
+  await page.getByRole('heading', { name: 'Privacy', level: 1 }).waitFor();
+  const email = page.getByRole('link', { name: 'me@4ndrs.dev' });
+  assert.equal(await email.getAttribute('href'), 'mailto:me@4ndrs.dev');
+  const removal = page.getByRole('link', { name: 'Remove your data' });
+  await removal.press('Enter');
+  assert.equal(new URL(page.url()).hash, '#remove');
+  assert.ok(await page.locator('#remove').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('link', { name: 'Back to AniTrack' }).press('Enter');
+  await page.getByRole('heading', { name: /My AniList client/ }).waitFor();
+});
