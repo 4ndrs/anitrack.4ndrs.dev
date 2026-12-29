@@ -85,7 +85,7 @@ test('the privacy notice and contact are accessible from the footer without scri
   assert.equal(new URL(page.url()).hash, '#remove');
   const instructions = page.locator('#remove');
   assert.ok(await instructions.isVisible());
-  for (const action of ['Disconnect', 'Clear local data']) {
+  for (const action of ['Disconnect', 'Remove profile', 'Clear local data']) {
     assert.ok(await instructions.getByText(action, { exact: true }).isVisible());
   }
   assert.equal(await instructions.getByRole('link', { name: /Apps settings/ }).getAttribute('href'),
