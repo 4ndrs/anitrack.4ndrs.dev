@@ -6,9 +6,10 @@ For downloads and setup, see the [desktop installation guide](https://github.com
 
 ## View locally
 
-Open [public/index.html](public/index.html) in a browser. The contents of
-`public/` are the entire site. There is no build step. The screenshots
-open as ordinary image links if JavaScript is unavailable.
+Open [public/index.html](public/index.html) in a browser. The static site
+in `public/` needs no build step. The screenshots open as ordinary image
+links if JavaScript is unavailable. The [browser sign-in functions](#hosted-browser-sign-in)
+are separate and disabled.
 
 The icon and screenshots are from the
 [AniTrack desktop repository](https://github.com/4ndrs/anitrack/tree/b240d32053909877f775f53f2f510505cdf1514c)
@@ -34,6 +35,8 @@ npm test
 On Linux, use `npx playwright install --with-deps webkit` to install missing
 system libraries. The tests open the local page offline and exercise the
 installation links, gallery controls, dialog focus and responsive layout.
+`npm test` also checks the TypeScript and exercises sign-in against synthetic
+providers, including an offline WebKit flow that intercepts all requests.
 Check external destinations against the desktop README when changing links.
 
 ## Project status
@@ -48,38 +51,57 @@ See [working on the site](AGENTS.md) for review steps.
 
 ## Try browser sign-in locally
 
-With Node.js 24.2 or newer, run `node signin/trial.ts` from this checkout.
-It prints the port to use with the [desktop trial](https://github.com/4ndrs/anitrack/issues/64).
-Keep it running until you close the trial app, then press Ctrl+C. Use only
-the two sample accounts. No AniList application, password or token is needed.
+Use the [desktop trial](https://github.com/4ndrs/anitrack/issues/64) and
+Node.js 24.2 or newer. From this checkout run
 
-The sample server and the desktop app both run on this computer. The app
-opens `127.0.0.1:49187` before launching the browser. Only one sign-in can
-use this port at a time. When you select Continue, the server associates
-this browser with the pending attempt.
+```sh
+npm ci --ignore-scripts
+node signin/trial.ts
+```
 
-The sample provider redirects to the app with a code and a random state
-value. The app checks that state and sends the result to the server by
-POST, along with a verifier held in memory. The browser returns to a clean
-confirmation URL. Compare its number with the app. The return link only
-wakes the waiting app. Choosing a one-time code disables automatic redemption.
-The app must prove it started the attempt either way. It checks the sample
-profile before asking you to confirm.
+The server prints its loopback port. Give that port to the trial app and
+leave the server running. Press Ctrl+C when finished. Both sample accounts
+are fictional. The trial never contacts AniList or needs credentials.
 
-An attempt lasts up to five minutes, with at most one minute after approval.
-The server keeps temporary state in one process. It drops a claim before
-exchanging it, even if the exchange fails. Stopping the server discards all
-outstanding attempts. The sample provider accepts each synthetic access token
-once to return a fictional identity. Five incorrect proofs or fallback
-codes end the attempt.
+1. Start sign-in in AniTrack. In the browser, choose **Continue** and
+   approve a sample account.
+2. Compare the six digits with AniTrack on this computer. Cancel if they
+   differ or you didn’t start the request. Otherwise, check **The numbers match**.
+3. Choose **Open AniTrack**. If it doesn’t open, choose **Copy sign-in
+   response** and paste into the waiting app. If the browser blocks copying,
+   copy the selected text yourself. Check the sample name in AniTrack.
 
-The sample provider checks a separate PKCE challenge for each grant. The
-desktop proof identifies the waiting app to the server. It cannot prove
-which authorization produced a code. That check depends on the provider.
-The trial makes no assumption about AniList enforcing PKCE.
+### How the trial works
 
-This code runs outside `public/` and has no Vercel route. Keep the existing
-manual desktop login for real accounts. Before a live trial, review provider
-support, the privacy notice and hosting logs. A hosted implementation needs
-HTTPS, server-only configuration, protected short-lived shared storage with
-atomic claims, and explicit deployment approval. See the [security review](https://github.com/4ndrs/anitrack.4ndrs.dev/pull/16).
+The app creates a temporary key pair and sends its public key and a random
+attempt ID. A five-minute authenticated ticket carries those fields and the
+comparison number in the opening link’s fragment. The page removes the
+fragment before showing the form. Continuing sets an HTTP-only cookie that
+binds the ticket fields to a fresh state value.
+
+The callback checks the cookie and state, immediately exchanges the sample
+code and signs the result with Ed25519. A libsodium sealed box encrypts
+the signed response to the app’s X25519 public key. The app link and paste
+carry the same response, valid for up to one minute within the original
+deadline. The browser replaces the callback URL before showing either
+option. Opening the link or copying may leave encrypted data in system
+history or clipboard tools.
+
+There is no database or redemption endpoint. The callback keeps only
+process-local keys. The simulated provider holds temporary grants and
+token hashes in memory. It checks which attempt issued each code and
+accepts a sample token once for a profile lookup. Only the desktop can
+enforce single acceptance of a response. Closing the page cannot revoke
+a response already sent.
+
+This demo runs outside `public/` on HTTP loopback. It trusts a fresh
+signing key supplied by the sample server at startup. It uses the
+`dev.4ndrs.anitrack.sealedtrial` scheme and `anitrack-trial` issuer.
+
+## Hosted browser sign-in
+
+**Disabled in this build.** Keep using manual sign-in for real accounts.
+The five [Vercel functions](api/signin/) return 404. Deployment, provider
+registration and activation each need separate approval. See the
+[configuration, data flow and rollback plan](docs/hosted-sign-in.md) and
+the [security review](https://github.com/4ndrs/anitrack.4ndrs.dev/pull/16).

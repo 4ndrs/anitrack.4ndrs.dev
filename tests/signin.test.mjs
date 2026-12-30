@@ -1,30 +1,19 @@
-import { createServer } from 'node:http';
-import { once } from 'node:events';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import sodium from 'libsodium-wrappers';
 import { webkit } from 'playwright';
 import { startTrial } from '../signin/trial.ts';
 
-const random = () => randomBytes(32).toString('base64url');
-const hash = v => createHash('sha256').update(v).digest('base64url');
+await sodium.ready;
+const encode = (bytes) => Buffer.from(bytes).toString('base64url');
+const decode = (value) => Buffer.from(value, 'base64url');
+const random = () => encode(randomBytes(32));
 
 async function trial(t) {
   let now = Date.now();
-  const desktop = createServer();
-  desktop.listen(0, '127.0.0.1');
-  await once(desktop, 'listening');
-  const port = desktop.address().port;
-  const local = 'http://127.0.0.1:' + port;
-  const pending = new Map();
-  const server = await startTrial(() => now, port);
-  const browser = await webkit.launch();
-  t.after(async () => {
-    await browser.close();
-    server.close();
-    desktop.close();
-    desktop.closeAllConnections();
-  });
+  const server = await startTrial(() => now);
+  t.after(() => server.close());
   const base = server.origin + '/api/signin/';
   const post = (route, body, headers = {}) =>
     fetch(base + route, {
@@ -32,200 +21,320 @@ async function trial(t) {
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body)
     });
-  // Model only AniTrack's HTTP boundary. The Rust contract test runs the real listener.
-  desktop.on('request', async (req, res) => {
-    const url = new URL(req.url, local);
-    const state = url.searchParams.get('state');
-    const attempt = pending.get(state);
-    if (!attempt || url.pathname !== '/api/signin/callback' || req.headers.cookie) {
-      return res.writeHead(400).end();
-    }
-    pending.delete(state);
-    const result = await post('handoff', { ...attempt, ...Object.fromEntries(url.searchParams) });
-    if (!result.ok) return res.writeHead(400).end();
-    res
-      .writeHead(303, {
-        location: base + (url.searchParams.has('error') ? 'denied' : 'browser/confirm'),
-        'referrer-policy': 'no-referrer'
-      })
-      .end();
-  });
-  async function begin() {
-    const verifier = random();
-    const res = await post('start', { challenge: hash(verifier) });
+  async function start() {
+    const keys = sodium.crypto_box_keypair();
+    const id = random();
+    const key = encode(keys.publicKey);
+    const res = await post('start', { id, key });
     assert.equal(res.status, 200);
-    const { id, number, state } = await res.json();
-    pending.set(state, { id, verifier });
-    const page = await browser.newPage({ viewport: { width: 360, height: 720 } });
-    page.setDefaultTimeout(8000);
-    await page.route('**/*', route => {
-      const url = new URL(route.request().url());
-      if (url.origin === local || (url.origin === server.origin && !url.searchParams.has('code')))
-        return route.continue();
-      return route.abort();
-    });
-    // Stop the OS handoff at the browser boundary during WebKit tests.
-    await page.route('**/wake.js', route =>
-      route.fulfill({
-        contentType: 'application/javascript',
-        body: 'document.body.dataset.wake = 1'
-      })
-    );
-    await page.goto(base + 'browser/begin?id=' + id);
-    const press = async name => {
-      await page.getByRole('button', { name, exact: true }).click();
-      await page.waitForLoadState('domcontentloaded');
-    };
-    await press('Continue');
-    const redeem = code => post('redeem', { id, verifier, code });
-    return { page, id, number, verifier, press, redeem };
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const data = await res.json();
+    assert.deepEqual(Object.keys(data).sort(), ['number', 'signingKey', 'ticket']);
+    assert.match(data.ticket, /^[A-Za-z0-9_-]+$/);
+    assert.match(data.number, /^\d{6}$/);
+    assert.match(data.signingKey, /^[A-Za-z0-9_-]{43}$/);
+    return { ...data, id, key, keys };
   }
-  return { base, post, begin, advance: ms => (now += ms) };
+  return { base, post, start, now: () => now, advance: (ms) => (now += ms) };
 }
 
-test('return requires browser approval and desktop proof, and can only be claimed once', async t => {
-  const { begin, post, advance } = await trial(t);
-  const { page, number, press, id, redeem } = await begin();
-  assert.equal((await redeem()).status, 409);
+test('only a desktop start with an attempt ID and recipient key gets a ticket', async (t) => {
+  const { post, start } = await trial(t);
+  const a = await start();
+  const b = await start();
+  assert.ok(a.ticket !== b.ticket && a.signingKey === b.signingKey);
+  for (const body of [{ key: a.key }, { id: a.id }, { id: a.id, key: a.key + '=' }])
+    assert.equal((await post('start', body)).status, 400);
+  const body = { id: a.id, key: a.key };
+  assert.equal((await post('start', body, { origin: 'null' })).status, 403);
+  for (const route of ['redeem', 'cancel', 'handoff'])
+    assert.equal((await post(route, body)).status, 404);
+});
+
+async function openBrowser(t, base, ticket) {
+  const browser = await webkit.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 720 } });
+  page.setDefaultTimeout(3000);
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === new URL(base).origin
+      ? route.continue()
+      : route.abort()
+  );
+  const begin = await page.goto(base + 'browser/begin#' + ticket);
+  assert.ok(page.url() === base + 'browser/begin');
+  const press = async (name) => {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.waitForLoadState('domcontentloaded');
+  };
+  return { page, press, begin };
+}
+
+test('the browser returns a sealed, signed sample login to the waiting desktop', async (t) => {
+  const { base, start, now } = await trial(t);
+  const a = await start();
+  const { page, press } = await openBrowser(t, base, a.ticket);
+  await press('Continue');
   await press('Approve as Evening Post');
-  assert.match(await page.locator('main').innerText(), new RegExp(number));
-  assert.equal(new URL(page.url()).search, '');
-  assert.equal((await post('redeem', { id, verifier: random() })).status, 403);
-  advance(1100);
-  await press('Open AniTrack');
-  await page.getByRole('link', { name: 'Open AniTrack again' }).waitFor();
-  assert.equal(await page.locator('body').getAttribute('data-wake'), '1');
-  assert.equal(await page.locator('a').getAttribute('href'), 'dev.4ndrs.anitrack.trial:/signin');
-  advance(1100);
-  const replies = await Promise.all([redeem(), redeem()]);
-  assert.deepEqual(replies.map(r => r.status).sort(), [200, 410]);
-  const result = await replies.find(r => r.ok).json();
-  assert.ok(result.access_token);
-  assert.equal((await redeem()).status, 410);
+  assert.ok(page.url() === base + 'finish');
+  assert.equal(await page.locator('output').innerText(), a.number);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-});
-
-test('manual code disables automatic return and rejects wrong codes', async t => {
-  const { begin, advance } = await trial(t);
-  const { page, press, redeem } = await begin();
-  await press('Approve as Summer Letters');
-  await press('Use a code instead');
-  const code = await page.locator('output').innerText();
-  assert.equal(code.length, 8);
-  assert.equal((await redeem()).status, 409);
-  advance(1100);
-  assert.equal((await redeem('00000000')).status, 403);
-  advance(1100);
-  assert.ok((await redeem(code)).ok);
-});
-
-test('browser binding, wrong state, denial, cancel and expiry', async t => {
-  const { begin, base, post, advance } = await trial(t);
-  const a = await begin();
-  const b = await begin();
-  const state = new URL(a.page.url()).searchParams.get('state');
-  assert.ok(state);
-  const callback = base + 'callback?error=access_denied&state=' + state;
-  assert.equal((await fetch(callback)).status, 400);
-  assert.equal((await b.page.request.get(callback)).status(), 400);
-  assert.equal((await a.page.request.get(callback + '&state=' + state)).status(), 400);
-  assert.equal((await a.page.request.get(callback + 'x')).status(), 400);
-  assert.equal(
-    (await post('cancel', { id: b.id, verifier: b.verifier }, { Origin: 'https://example.org' }))
-      .status,
-    403
-  );
-  await a.press('Deny');
-  assert.equal((await a.redeem()).status, 410);
-  assert.equal((await post('cancel', { id: b.id, verifier: b.verifier })).status, 204);
-  assert.equal((await b.redeem()).status, 410);
-  const c = await begin();
-  advance(300001);
-  assert.equal((await c.redeem()).status, 410);
-});
-
-test('opening a link alone does not bind or cancel an existing approval', async t => {
-  const { begin, base, post } = await trial(t);
-  const a = await begin();
-  await a.press('Approve as Evening Post');
-  const { id } = await (await post('start', { challenge: hash(random()) })).json();
-  const url = base + 'browser/begin?id=' + id;
-  assert.ok((await a.page.request.get(url)).ok());
-  assert.equal((await fetch(url)).status, 200);
-  await a.press('Open AniTrack');
-  assert.equal((await a.redeem()).status, 200);
-});
-
-test('approval expires in a minute and guessing a code consumes the attempt', async t => {
-  const { begin, advance } = await trial(t);
-  const a = await begin();
-  await a.press('Approve as Evening Post');
-  await a.press('Open AniTrack');
-  advance(60001);
-  assert.equal((await a.redeem()).status, 410);
-  const b = await begin();
-  await b.press('Approve as Summer Letters');
-  await b.press('Open AniTrack');
-  await b.press('Use a code instead');
-  for (let i = 0; i < 5; i++) {
-    assert.equal((await b.redeem('00000000')).status, 403);
-    advance(1100);
-  }
-  assert.equal((await b.redeem(await b.page.locator('output').innerText())).status, 410);
-});
-
-test('only the waiting desktop can forward the result for this authorization', async t => {
-  const { begin, post, base } = await trial(t);
-  const a = await begin();
-  const state = new URL(a.page.url()).searchParams.get('state');
-  assert.ok(state);
-  const body = { id: a.id, verifier: a.verifier, state, code: random() };
-  assert.equal((await post('handoff', { ...body, verifier: random() })).status, 403);
-  assert.equal((await post('handoff', { ...body, state: random() })).status, 403);
-  assert.equal((await post('handoff', body, { Origin: new URL(base).origin })).status, 403);
-  assert.equal(
-    (await a.page.request.get(base + 'callback?state=' + state + '&code=' + random())).status(),
-    400
-  );
-  assert.equal((await post('handoff', body)).status, 204);
-  assert.equal((await post('handoff', body)).status, 409);
-  assert.equal((await fetch(base + 'browser/confirm')).status, 400);
-  assert.equal((await a.page.request.get(base + 'browser/confirm')).status(), 200);
-});
-
-test('repeated invalid desktop proofs close only that attempt', async t => {
-  const { begin, post } = await trial(t);
-  const a = await begin();
-  const b = await begin();
-  for (let i = 0; i < 5; i++) {
-    assert.equal((await post('handoff', { id: a.id, verifier: random() })).status, 403);
-  }
-  assert.equal((await a.redeem()).status, 410);
-  assert.equal((await b.redeem()).status, 409);
-});
-
-test('the sample provider rejects a grant from another attempt even after desktop proof', async t => {
-  const { begin, base, post } = await trial(t);
-  const a = await begin();
-  const b = await begin();
-  // Collect a synthetic approval without following the redirect.
-  const source = new URL(a.page.url());
-  const approval = await a.page.request.post(source.origin + '/sample/authorize', {
-    headers: { origin: source.origin },
-    form: { csrf: source.searchParams.get('state'), choice: '7' },
-    maxRedirects: 0
+  assert.equal(await page.locator('a[href]').count(), 0);
+  const match = page.getByRole('checkbox', { name: 'The numbers match' });
+  assert.ok(!(await match.isChecked()));
+  await match.press('Space');
+  const link = page.getByRole('link', { name: 'Open AniTrack' });
+  // Stop before crossing the OS boundary.
+  await link.evaluate((el) => el.addEventListener('click', (event) => event.preventDefault()));
+  await link.press('Enter');
+  assert.match(await page.locator('#status').innerText(), /Check AniTrack/);
+  const href = await link.getAttribute('href');
+  const prefix = 'dev.4ndrs.anitrack.sealedtrial:/signin?reply=';
+  assert.ok(href.startsWith(prefix));
+  const reply = href.slice(prefix.length);
+  assert.ok(/^[A-Za-z0-9_-]{1,32768}$/.test(reply));
+  const open = (keys) =>
+    sodium.crypto_box_seal_open(decode(reply), keys.publicKey, keys.privateKey);
+  assert.throws(() => open(sodium.crypto_box_keypair()));
+  const signed = open(a.keys);
+  const message = signed.slice(64);
+  const verify = (key) => sodium.crypto_sign_verify_detached(signed.slice(0, 64), message, key);
+  assert.ok(verify(decode(a.signingKey)));
+  assert.ok(!verify(sodium.crypto_sign_keypair().publicKey));
+  const { token, ...claims } = JSON.parse(new TextDecoder().decode(message));
+  assert.deepEqual(claims, {
+    iss: 'anitrack-trial',
+    aud: 'anitrack-desktop',
+    id: a.id,
+    key: a.key,
+    exp: Math.floor(now() / 1000) + 60
   });
-  assert.equal(approval.status(), 303);
-  const code = new URL(approval.headers().location).searchParams.get('code');
-  assert.ok(code);
-  const state = new URL(b.page.url()).searchParams.get('state');
-  // The broker can verify the desktop session, but only the provider can bind this grant.
-  assert.equal(
-    (await post('handoff', { id: b.id, verifier: b.verifier, state, code })).status,
-    204
+  assert.ok(token.length >= 1000 && !(await page.content()).includes(token));
+  const viewer = () =>
+    fetch(new URL('/sample/graphql', base), {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token }
+    });
+  assert.deepEqual((await (await viewer()).json()).data.Viewer, { id: 7, name: 'Evening Post' });
+  assert.equal((await viewer()).status, 400);
+});
+
+test('copy is explicit and offers selectable text if the clipboard is blocked', async (t) => {
+  const { base, start } = await trial(t);
+  const a = await start();
+  const { page, press } = await openBrowser(t, base, a.ticket);
+  await page.addInitScript(() => {
+    window.writes = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(value) {
+          if (window.writes.length) throw Error();
+          window.writes.push(value);
+        }
+      }
+    });
+  });
+  await press('Continue');
+  await press('Approve as Summer Letters');
+  assert.match(await page.locator('main').innerText(), /Only the AniTrack window/);
+  const copy = page.getByRole('button', { name: 'Copy sign-in response' });
+  assert.ok(await copy.isDisabled());
+  await copy.dispatchEvent('click');
+  const match = page.getByRole('checkbox', { name: 'The numbers match' });
+  await match.check();
+  const link = await page.getByRole('link', { name: 'Open AniTrack' }).getAttribute('href');
+  const reply = new URL(link).searchParams.get('reply');
+  assert.equal(await page.evaluate(() => window.writes.length), 0);
+  await press('Copy sign-in response');
+  assert.ok(await page.evaluate((value) => window.writes[0] === value, reply));
+  const field = page.getByRole('textbox', { name: 'Sign-in response' });
+  assert.ok(!(await field.isVisible()));
+  await press('Copy sign-in response');
+  assert.ok((await field.inputValue()) === reply);
+  assert.ok(
+    await field.evaluate(
+      (e) =>
+        e.readOnly &&
+        document.activeElement === e &&
+        e.selectionStart === 0 &&
+        e.selectionEnd === e.value.length
+    )
   );
-  await b.page.goto(base + 'browser/confirm');
-  await b.press('Open AniTrack');
-  assert.equal((await b.redeem()).status, 400);
-  assert.equal((await b.redeem()).status, 410);
+  await match.uncheck();
+  assert.ok(await copy.isDisabled());
+  assert.equal(await page.locator('a[href]').count(), 0);
+  assert.ok(!(await field.isVisible()));
+  await press('Cancel');
+  assert.equal(await page.locator('h1').innerText(), 'Sign-in stopped in this tab');
+  assert.match(await page.locator('main').innerText(), /choose Cancel there too/);
+  assert.equal(await page.getByRole('link').count(), 0);
+});
+
+function checkHeaders(res, form = false) {
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('referrer-policy'), form ? 'same-origin' : 'no-referrer');
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  const csp = res.headers.get('content-security-policy');
+  for (const directive of [
+    "default-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    form ? "form-action 'self'" : "form-action 'none'"
+  ])
+    assert.ok(csp.includes(directive));
+  assert.ok(!csp.includes('unsafe-inline'));
+  return csp;
+}
+
+async function prepare(base, ticket) {
+  const url = base + 'browser/begin';
+  const origin = new URL(base).origin;
+  const begin = await fetch(url);
+  const nonce = checkHeaders(begin, true);
+  const cookie = begin.headers.get('set-cookie').split(';')[0];
+  const csrf = (await begin.text()).match(/name="csrf" value="([^"]+)"/)[1];
+  async function submit(overrides = {}, source = origin) {
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(source ? { origin: source } : {})
+      },
+      body: new URLSearchParams({ choice: 'continue', csrf, ticket, ...overrides }).toString()
+    });
+  }
+  async function approve() {
+    const sample = await submit();
+    assert.equal(sample.status, 200);
+    assert.ok(checkHeaders(sample, true) !== nonce);
+    const session = sample.headers.get('set-cookie');
+    assert.ok(session.includes('HttpOnly; SameSite=Lax'));
+    const state = (await sample.text()).match(/name="csrf" value="([^"]+)"/)[1];
+    const res = await fetch(origin + '/sample/authorize', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf: state, choice: '7' }).toString(),
+      redirect: 'manual'
+    });
+    assert.equal(res.status, 303);
+    const callback = res.headers.get('location');
+    return { callback, cookie: session.split(';')[0], state };
+  }
+  return { submit, approve };
+}
+
+test('begin requires same-origin form proof and an authentic, live ticket', async (t) => {
+  const { base, start, advance } = await trial(t);
+  const { ticket } = await start();
+  const { submit } = await prepare(base, ticket);
+  for (const source of ['', 'null', 'https://example.org'])
+    assert.equal((await submit({}, source)).status, 403);
+  assert.equal((await submit({ csrf: random() })).status, 403);
+  const tampered = decode(ticket);
+  tampered[0] ^= 1;
+  assert.equal((await submit({ ticket: encode(tampered) })).status, 400);
+  advance(300000);
+  assert.equal((await submit()).status, 400);
+});
+
+test('callback checks state, cookie and code, and the sample provider exchanges a code once', async (t) => {
+  const { base, start } = await trial(t);
+  const a = await (await prepare(base, (await start()).ticket)).approve();
+  const b = await (await prepare(base, (await start()).ticket)).approve();
+  const send = (url, cookie = a.cookie) => fetch(url, { headers: { cookie } });
+  for (const [url, cookie] of [
+    [a.callback, ''],
+    [a.callback, b.cookie],
+    [a.callback, a.cookie + '; ' + a.cookie],
+    [a.callback.replace(a.state, b.state)],
+    [a.callback + '&state=' + a.state],
+    [a.callback + '&code=' + random()],
+    [a.callback + '&error=access_denied'],
+    [base + 'callback?state=' + a.state],
+    [b.callback.replace(b.state, a.state)]
+  ]) {
+    const res = await send(url, cookie);
+    assert.equal(res.status, 400);
+    checkHeaders(res);
+    assert.ok(!(await res.text()).includes('sealedtrial'));
+  }
+  const callbacks = await Promise.all([send(a.callback), send(a.callback)]);
+  assert.deepEqual(callbacks.map((r) => r.status).sort(), [200, 400]);
+  for (const res of callbacks) {
+    checkHeaders(res);
+    assert.ok(res.headers.get('set-cookie').includes('Max-Age=0'));
+  }
+  assert.equal((await send(b.callback, b.cookie)).status, 400);
+});
+
+test('denial and malformed callback both clear the URL and offer no return', async (t) => {
+  const { base, start } = await trial(t);
+  const { page, press } = await openBrowser(t, base, (await start()).ticket);
+  await press('Continue');
+  await press('Deny');
+  assert.ok(page.url() === base + 'finish');
+  assert.equal(await page.locator('h1').innerText(), 'Sign-in stopped in this tab');
+  assert.match(await page.locator('main').innerText(), /choose Cancel there too/);
+  assert.equal(await page.getByRole('link').count(), 0);
+  const error = await page.goto(base + 'callback?code=' + random());
+  assert.equal(error.status(), 400);
+  assert.ok(page.url() === base + 'finish');
+  assert.equal(await page.getByRole('link').count(), 0);
+});
+
+test('even a rejected callback method cannot leak a referrer', async (t) => {
+  const { base } = await trial(t);
+  const res = await fetch(base + 'callback?state=' + random(), { method: 'OPTIONS' });
+  assert.equal(res.status, 400);
+  checkHeaders(res);
+});
+
+test('opening another begin link alone leaves the active approval intact', async (t) => {
+  const { base, start } = await trial(t);
+  const a = await start();
+  const { page, press } = await openBrowser(t, base, a.ticket);
+  await press('Continue');
+  await page.request.get(base + 'browser/begin');
+  await press('Approve as Evening Post');
+  assert.equal(await page.locator('h1').innerText(), 'Does this number match?');
+});
+
+test('the comparison page stops offering delivery when the original attempt expires', async (t) => {
+  const { base, start, now, advance } = await trial(t);
+  const a = await start();
+  const { page, press } = await openBrowser(t, base, a.ticket);
+  advance(290000);
+  await page.clock.install({ time: now() });
+  await press('Continue');
+  await press('Approve as Evening Post');
+  const remaining = parseInt(await page.locator('#timer').innerText(), 10);
+  assert.ok(remaining > 0 && remaining <= 10);
+  await page.clock.fastForward(11000);
+  await page.getByRole('heading', { name: 'This response has expired' }).waitFor();
+  assert.match(await page.locator('main').innerText(), /already connected/);
+  assert.equal(await page.getByRole('link').count(), 0);
+});
+
+test('blocked scripts never expose a usable form or delivery control', async (t) => {
+  const { base, start } = await trial(t);
+  const a = await start();
+  const browser = await webkit.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto(base + 'browser/begin#' + a.ticket);
+  assert.equal(await page.getByRole('button').count(), 0);
+  const { callback, cookie } = await (await prepare(base, a.ticket)).approve();
+  await page.context().addCookies([
+    {
+      name: 'trial',
+      value: cookie.split('=')[1],
+      url: base,
+      httpOnly: true
+    }
+  ]);
+  const res = await page.goto(callback);
+  assert.equal(res.status(), 200);
+  assert.equal(await page.getByRole('button').count(), 0);
+  assert.equal(await page.locator('a[href]').count(), 0);
 });

@@ -3,9 +3,14 @@
   "name": "anitrack-website",
   "private": true,
   "scripts": {
-    "test": "node --test --test-concurrency=1"
+    "test": "tsc --noEmit && node --test --test-concurrency=1"
   },
   "devDependencies": {
-    "playwright": "1.66.1"
+    "@types/node": "24.19.5",
+    "playwright": "1.66.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "libsodium-wrappers": "0.9.0"
   }
 }

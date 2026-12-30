@@ -1,242 +1,175 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { form, page, wake } from './pages.ts';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { begin, compare, expired, stopped } from './pages.ts';
+import sodium from 'libsodium-wrappers';
 
 export const prefix = '/api/signin/';
 export const random = () => randomBytes(32).toString('base64url');
 export const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
-const valid = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
-const equal = (a: string, b: string) => timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)));
+const encode = (value: Uint8Array) => Buffer.from(value).toString('base64url');
+const decode = (value: string) => Buffer.from(value, 'base64url');
+export const valid = (v: unknown): v is string =>
+  typeof v === 'string' && v.length === 43 && encode(decode(v)) === v;
 
-export interface Provider {
-  authorize(state: string, challenge: string): string;
-  exchange(code: string, verifier: string): Promise<string>;
+export async function boundedText(message: Request | Response, limit: number) {
+  const reader = message.body?.getReader();
+  if (!reader) throw Error();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      throw Error();
+    }
+    chunks.push(value);
+  }
 }
-
-type Attempt = {
-  id: string;
-  challenge: string;
-  number: string;
-  expires: number;
-  cookie?: string;
-  state: string;
-  csrf: string;
-  verifier: string;
-  grant?: string;
-  phase: 'created' | 'authorizing' | 'compare' | 'automatic' | 'manual';
-  digest?: string;
-  failures: number;
-  next: number;
-};
 
 export function one(params: URLSearchParams, key: string) {
   const values = params.getAll(key);
   return values.length === 1 ? values[0] : '';
 }
 
-const failed = (status = 400) =>
-  new Response(page('Sign-in stopped', 'Go back to AniTrack and start a new sign-in.'), { status });
-const redirect = (location: string) => new Response(null, { status: 303, headers: { location } });
+export function protect(res: Response) {
+  res.headers.set('cache-control', 'no-store');
+  res.headers.set('x-content-type-options', 'nosniff');
+  if (!res.headers.has('referrer-policy')) res.headers.set('referrer-policy', 'no-referrer');
+  if (!res.headers.has('content-security-policy'))
+    res.headers.set(
+      'content-security-policy',
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    );
+  return res;
+}
 
-// One local process owns all transitions. Never deploy this memory store
-// across workers. A shared implementation needs atomic claims and expiry.
-export function callback(origin: string, provider: Provider, now: () => number) {
-  const attempts = new Map<string, Attempt>();
-  // The simulated provider and the desktop share a host. Ports do not isolate cookies.
-  const secure = origin.startsWith('https:');
-  const cookie = secure ? '__Host-anitrack' : 'trial';
-  const key = randomBytes(32);
-  const mac = (value: string) => createHmac('sha256', key).update(value).digest('base64url');
-  const setCookie = (name: string, value: string) =>
-    `${name}=${value}; Path=${secure ? '/' : prefix + 'browser/'}; HttpOnly; SameSite=Lax; Max-Age=300${secure ? '; Secure' : ''}`;
-  const starts: number[] = [];
-  function purge() {
-    for (const [id, a] of attempts) if (a.expires <= now()) attempts.delete(id);
+interface Provider {
+  authorize(state: string): Response;
+  exchange(code: string, state: string): string | Promise<string>;
+}
+
+type Ticket = { id: string; key: string; number: string; exp: number };
+type Session = Ticket & { state: string };
+
+function readCookie(req: Request, name: string) {
+  const values = (req.headers.get('cookie') || '')
+    .split(/; */)
+    .filter((v) => v.startsWith(name + '='));
+  return values.length === 1 ? values[0].slice(name.length + 1) : '';
+}
+
+export async function callback(
+  origin: string,
+  provider: Provider,
+  now: () => number,
+  keys?: { signingSeed: Uint8Array; sessionKey: Uint8Array }
+) {
+  await sodium.ready;
+  const signing = keys
+    ? sodium.crypto_sign_seed_keypair(keys.signingSeed)
+    : sodium.crypto_sign_keypair();
+  const signingKey = encode(signing.publicKey);
+  const authKey = keys?.sessionKey ?? sodium.crypto_auth_keygen();
+  const seconds = () => Math.floor(now() / 1000);
+
+  const hosted = keys !== undefined;
+  const sessionName = hosted ? '__Host-anitrack' : 'trial';
+  const beginName = sessionName + '-begin';
+  const stop = (status = 400) => stopped(status, hosted);
+
+  function cookie(res: Response, value: string, name = sessionName) {
+    const scope = hosted ? 'Path=/; Secure' : 'Path=' + prefix;
+    res.headers.set(
+      'set-cookie',
+      `${name}=${value}; ${scope}; HttpOnly; SameSite=Lax; Max-Age=${value ? 300 : 0}`
+    );
+    return res;
   }
 
-  async function desktop(route: string, req: Request) {
-    if (req.headers.has('origin') || req.headers.get('content-type') !== 'application/json')
-      return failed(403);
-    const { id, challenge, verifier, code, state, error } = await req.json();
-    purge();
-    if (route === 'start') {
-      if (!valid(challenge)) return failed();
-      while (starts.length && starts[0] <= now() - 60000) starts.shift();
-      if (starts.length >= 5) return failed(429);
-      starts.push(now());
-      const a: Attempt = {
-        id: random(),
-        challenge,
-        number: String(randomInt(100000, 1000000)),
-        expires: now() + 300000,
-        phase: 'created',
-        state: random(),
-        csrf: random(),
-        verifier: random(),
-        failures: 0,
-        next: 0
-      };
-      attempts.set(a.id, a);
-      return Response.json({ id: a.id, number: a.number, state: a.state });
-    }
-    const a = attempts.get(id);
-    if (!a) return failed(410);
-    const rejectProof = () => {
-      if (++a.failures >= 5) attempts.delete(id);
-      return failed(403);
-    };
-    if (!valid(verifier) || !equal(hash(verifier), a.challenge)) return rejectProof();
-    if (route === 'cancel') {
-      attempts.delete(id);
-      return new Response(null, { status: 204 });
-    }
-    if (route === 'handoff') {
-      if (a.phase !== 'authorizing') return failed(409);
-      if (!valid(state) || !equal(state, a.state)) return rejectProof();
-      if (error === 'access_denied' && code === undefined) {
-        attempts.delete(id);
-        return new Response(null, { status: 204 });
-      }
-      if (error !== undefined || typeof code !== 'string' || !code || code.length > 4096)
-        return failed();
-      a.grant = code;
-      a.phase = 'compare';
-      a.expires = Math.min(now() + 60000, a.expires);
-      return new Response(null, { status: 204 });
-    }
-    if (!a.grant || (a.phase !== 'automatic' && a.phase !== 'manual')) return failed(409);
-    if (now() < a.next) return failed(429);
-    a.next = now() + 1000;
-    if (a.phase === 'manual') {
-      if (typeof code !== 'string' || !code) return failed(409);
-      if (!a.digest || !equal(mac(code), a.digest)) return rejectProof();
-    } else if (code) return failed(409);
-    // Claim before the first await. Even a failed exchange consumes the grant.
-    attempts.delete(id);
-    const token = await provider.exchange(a.grant, a.verifier);
-    return Response.json({ access_token: token });
+  function pack(purpose: string, fields: object) {
+    const data = Buffer.from(JSON.stringify(fields));
+    const tag = sodium.crypto_auth(Buffer.concat([Buffer.from(purpose), data]), authKey);
+    return encode(Buffer.concat([tag, data]));
   }
 
-  async function handle(req: Request): Promise<Response> {
-    const { pathname, searchParams: q } = new URL(req.url);
-    const route = pathname.slice(prefix.length);
-    if (!pathname.startsWith(prefix)) return failed(404);
-    if (['start', 'cancel', 'handoff', 'redeem'].includes(route))
-      return req.method === 'POST' && !q.size ? desktop(route, req) : failed();
+  function unpack<T extends Ticket>(purpose: string, value: string): T | undefined {
+    if (value.length > 1024) return;
+    const bytes = decode(value);
+    if (bytes.length <= sodium.crypto_auth_BYTES || encode(bytes) !== value) return;
+    const tag = bytes.subarray(0, sodium.crypto_auth_BYTES);
+    const data = bytes.subarray(sodium.crypto_auth_BYTES);
+    if (!sodium.crypto_auth_verify(tag, Buffer.concat([Buffer.from(purpose), data]), authKey))
+      return;
+    const fields: T = JSON.parse(data.toString('utf8'));
+    if (fields.exp > seconds()) return fields;
+  }
+
+  return async function handle(req: Request): Promise<Response> {
+    const url = new URL(req.url);
     const post = req.method === 'POST';
-    if (
-      post &&
-      (req.headers.get('origin') !== origin ||
-        req.headers.get('content-type') !== 'application/x-www-form-urlencoded')
-    )
-      return failed(403);
-    const body = new URLSearchParams(post ? await req.text() : '');
-    purge();
-    const cookies = new URLSearchParams((req.headers.get('cookie') || '').replace(/; */g, '&'));
-    const session = one(cookies, cookie);
-    const current = [...attempts.values()].find(a => a.cookie === hash(session));
-    if (route === 'browser/begin' && !post && q.size === 1) {
-      const a = attempts.get(one(q, 'id'));
-      if (!a || a.phase !== 'created') return failed();
-      // Link previews and abandoned pages must not claim an attempt.
-      const nonce = random();
-      return new Response(
-        page(
-          'Connect to AniTrack',
-          'Try signing in with a sample account. No real account or password is needed.',
-          form(prefix + 'browser/begin', mac(a.csrf + nonce), {
-            continue: 'Continue',
-            cancel: 'Cancel'
-          })
-        ),
-        {
-          headers: { 'set-cookie': setCookie(cookie + '-begin', nonce) }
-        }
-      );
+    if (url.origin !== origin || !url.pathname.startsWith(prefix))
+      return new Response(null, { status: 404 });
+    if (req.url.length > 16384 || (!post && req.method !== 'GET')) return stop();
+    const route = url.pathname.slice(prefix.length);
+    if (route === 'start' && post && !url.search) {
+      if (req.headers.has('origin') || req.headers.get('content-type') !== 'application/json')
+        return new Response(null, { status: 403 });
+      const { id, key } = JSON.parse(await boundedText(req, 8192));
+      if (!valid(id) || !valid(key)) return new Response(null, { status: 400 });
+      const number = String(randomInt(100000, 1000000));
+      const ticket = pack('ticket', { id, key, number, exp: seconds() + 300 });
+      return Response.json({ ticket, number, signingKey });
     }
-    if (route === 'browser/begin' && post && !q.size && body.size === 2) {
-      const nonce = one(cookies, cookie + '-begin');
-      if (!valid(nonce)) return failed(403);
-      const a = [...attempts.values()].find(
-        x => x.phase === 'created' && equal(mac(x.csrf + nonce), one(body, 'csrf'))
-      );
-      if (!a) return failed(403);
-      const choice = one(body, 'choice');
-      if (choice === 'cancel') {
-        attempts.delete(a.id);
-        return redirect(prefix + 'denied');
+    if (route === 'browser/begin' && !url.search) {
+      if (!post) {
+        const nonce = random();
+        return cookie(begin(hash(nonce), hosted), nonce, beginName);
       }
-      if (choice !== 'continue') return failed();
-      if (current) attempts.delete(current.id);
-      const value = random();
-      a.cookie = hash(value);
-      a.phase = 'authorizing';
-      a.csrf = random();
-      const response = redirect(provider.authorize(a.state, hash(a.verifier)));
-      response.headers.set('set-cookie', setCookie(cookie, value));
-      return response;
+      if (
+        req.headers.get('origin') !== origin ||
+        req.headers.get('content-type') !== 'application/x-www-form-urlencoded'
+      )
+        return stop(403);
+      const body = new URLSearchParams(await boundedText(req, 8192));
+      const nonce = readCookie(req, beginName);
+      if (body.size !== 3 || !valid(nonce) || one(body, 'csrf') !== hash(nonce))
+        return stop(403);
+      const ticket = unpack<Ticket>('ticket', one(body, 'ticket'));
+      if (!ticket) return stop();
+      if (one(body, 'choice') === 'cancel') return cookie(stop(200), '', beginName);
+      if (one(body, 'choice') !== 'continue') return stop();
+      const state = random();
+      return cookie(provider.authorize(state), pack('session', { ...ticket, state }));
     }
-    const a = current;
-    if (!a || !valid(session)) return failed();
-    if (q.size || route !== 'browser/confirm') return failed();
-    if (post) {
-      if (body.size !== 2 || !equal(one(body, 'csrf'), a.csrf)) return failed(403);
-      const choice = one(body, 'choice');
-      if (choice === 'cancel') {
-        attempts.delete(a.id);
-        return redirect(prefix + 'denied');
+    if (route === 'callback') {
+      const session = unpack<Session>('session', readCookie(req, sessionName));
+      const q = url.searchParams;
+      if (post || !session || one(q, 'state') !== session.state) return stop();
+      if (one(q, 'error') === 'access_denied') {
+        const allowed = ['state', 'error', 'error_description', 'hint', 'message', 'error_uri'];
+        const unique = [...q.keys()].every((k) => allowed.includes(k) && q.getAll(k).length === 1);
+        return cookie(stop(unique ? 200 : 400), '');
       }
-
-      if (a.phase === 'compare' && choice === 'open') {
-        a.phase = 'automatic';
-        a.csrf = random();
-        return new Response(
-          page(
-            'Return to AniTrack',
-            'Allow your browser to open the app. If nothing happens, use a code instead.',
-            `<a href="${wake}">Open AniTrack again</a>` +
-              form(prefix + 'browser/confirm', a.csrf, {
-                manual: 'Use a code instead',
-                cancel: 'Cancel'
-              }),
-            true
-          )
-        );
-      }
-      if (['compare', 'automatic'].includes(a.phase) && choice === 'manual') {
-        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        const code = Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
-        a.phase = 'manual';
-        a.digest = mac(code);
-        return new Response(
-          page(
-            'Enter this code in AniTrack',
-            'Enter it within ' +
-              Math.ceil((a.expires - now()) / 1000) +
-              ' seconds in the app where you started. Never share it.',
-            `<output>${code}</output>` +
-              form(prefix + 'browser/confirm', a.csrf, { cancel: 'Cancel' })
-          )
-        );
+      if (q.size !== 2) return cookie(stop(), '');
+      const code = one(q, 'code');
+      if (hosted ? !/^[!-~]{1,4096}$/.test(code) : !valid(code)) return cookie(stop(), '');
+      try {
+        const { id, key, number } = session;
+        const token = await provider.exchange(code, session.state);
+        const exp = Math.min(session.exp, seconds() + 60);
+        if (exp <= seconds()) return cookie(stop(), '');
+        const claims = { iss: hosted ? origin : 'anitrack-trial', aud: 'anitrack-desktop', id, key, exp, token };
+        const signed = sodium.crypto_sign(JSON.stringify(claims), signing.privateKey);
+        const reply = encode(sodium.crypto_box_seal(signed, decode(key)));
+        if (reply.length > 32768) return cookie(stop(), '');
+        return cookie(compare(number, reply, exp, hosted), '');
+      } catch {
+        return cookie(stop(), '');
       }
     }
-    if (!post && route === 'browser/confirm' && a.phase === 'compare') {
-      return new Response(
-        page(
-          'Does this number match?',
-          'Only continue if this matches AniTrack on this computer. A different number could give someone else access. You have ' +
-            Math.ceil((a.expires - now()) / 1000) +
-            ' seconds.',
-          `<output>${a.number}</output>` +
-            form(prefix + 'browser/confirm', a.csrf, {
-              open: 'Open AniTrack',
-              manual: 'Use a code instead',
-              cancel: 'Cancel'
-            })
-        )
-      );
-    }
-    return failed();
-  }
-
-  return { purge, handle };
+    if (route === 'canceled') return stop(200);
+    if (route === 'finish') return expired(hosted);
+    return new Response(null, { status: 404 });
+  };
 }
