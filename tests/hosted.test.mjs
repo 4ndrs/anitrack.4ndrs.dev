@@ -154,7 +154,7 @@ test('independent function instances return the signed and sealed desktop reply'
   const visible = [a.ticket, a.cookie, a.html, html, ...res.headers.values()].join(' ');
   for (const value of [token, verifier, env.ANILIST_CLIENT_SECRET, env.ANITRACK_SESSION_KEY, env.ANITRACK_SIGNING_SEED, a.code, 'LOCAL DEMO'])
     assert.ok(!visible.includes(value));
-  const sealed = decode(html.match(/const reply = '([\w-]+)'/)[1]);
+  const sealed = decode(html.match(/reply = '([\w-]+)'/)[1]);
   const signed = sodium.crypto_box_seal_open(sealed, a.keys.publicKey, a.keys.privateKey);
   const claims = sodium.crypto_sign_open(signed, decode(a.signingKey));
   const { token: received, ...data } = JSON.parse(new TextDecoder().decode(claims));
@@ -352,6 +352,7 @@ test('offline WebKit stores secure cookies and gates both delivery methods', asy
       value: { writeText: async () => { throw Error(); } }
     });
   });
+  await page.clock.install();
   await page.goto(base + 'browser/begin#' + ticket);
   assert.ok(page.url() === base + 'browser/begin');
   assert.match(await page.locator('main').innerText(), /briefly receives your access token/);
@@ -370,6 +371,14 @@ test('offline WebKit stores secure cookies and gates both delivery methods', asy
   await copy.press('Enter');
   const pasted = await page.getByRole('textbox').inputValue();
   assert.ok(pasted && href === 'dev.4ndrs.anitrack:/signin?reply=' + pasted);
+  // The host may be unavailable by the time the tab expires.
+  let navigated = false;
+  page.on('request', request => { if (request.isNavigationRequest()) navigated = true; });
+  await page.clock.fastForward(61000);
+  await page.getByRole('heading', { name: 'This response has expired' }).waitFor();
+  assert.equal(navigated, false);
+  assert.equal(await page.locator('#actions').count(), 0);
+  assert.ok(!(await page.content()).includes(pasted));
   await page.reload();
   await page.getByRole('heading', { name: 'This response has expired' }).waitFor();
   assert.equal(await page.locator('a[href]').count(), 0);

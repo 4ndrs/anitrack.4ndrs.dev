@@ -164,6 +164,7 @@ test('copy is explicit and offers selectable text if the clipboard is blocked', 
   assert.ok(await copy.isDisabled());
   assert.equal(await page.locator('a[href]').count(), 0);
   assert.ok(!(await field.isVisible()));
+  await page.context().setOffline(true);
   await press('Cancel');
   assert.equal(await page.locator('h1').innerText(), 'Sign-in stopped in this tab');
   assert.match(await page.locator('main').innerText(), /choose Cancel there too/);

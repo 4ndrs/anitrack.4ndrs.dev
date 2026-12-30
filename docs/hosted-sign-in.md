@@ -38,8 +38,9 @@ They need no database, shared process, account lookup or redemption service.
 5. The page replaces the callback URL with `finish` before showing controls.
    After number comparison, **Open AniTrack** sends the encrypted reply via
    `dev.4ndrs.anitrack:/signin?reply=…`. **Copy sign-in response** offers
-   the same reply for explicit paste. Reloading `finish` cannot recover it.
-   `canceled` stops delivery in that tab. Cancel in AniTrack too. Only the
+   the same reply for explicit paste. On timeout or cancellation the tab
+   removes the reply and shows its final message without a network request.
+   Reloading `finish` cannot recover the reply. Cancel in AniTrack too. Only the
    waiting app can enforce single acceptance. Cancellation cannot revoke
    an issued grant.
 

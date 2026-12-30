@@ -85,28 +85,24 @@ export function begin(csrf: string, hosted: boolean) {
 
 const clean = "history.replaceState(null, '', '/api/signin/finish');";
 
+const canceledMessage = [
+  'Sign-in stopped in this tab',
+  'If AniTrack is still waiting or showing an account to confirm, choose Cancel there too.'
+] as const;
+const expiredMessage = [
+  'This response has expired',
+  'If you already connected in AniTrack, close this tab. Otherwise, start again in the app.'
+] as const;
+
 export function stopped(status: number, hosted: boolean) {
-  return page(
-    status === 200 ? 'Sign-in stopped in this tab' : 'Sign-in stopped',
-    status === 200
-      ? 'If AniTrack is still waiting or showing an account to confirm, choose Cancel there too.'
-      : 'Close this tab and return to AniTrack. You can start again there.',
-    '',
-    {
-      hosted,
-      status,
-      script: clean
-    }
-  );
+  const [title, detail] = status === 200
+    ? canceledMessage
+    : ['Sign-in stopped', 'Close this tab and return to AniTrack. You can start again there.'];
+  return page(title, detail, '', { hosted, status, script: clean });
 }
 
 export function expired(hosted: boolean) {
-  return page(
-    'This response has expired',
-    'If you already connected in AniTrack, close this tab. Otherwise, start again in the app.',
-    '',
-    { hosted, status: 410, script: clean }
-  );
+  return page(...expiredMessage, '', { hosted, status: 410, script: clean });
 }
 
 export function compare(number: string, reply: string, exp: number, hosted: boolean) {
@@ -128,7 +124,8 @@ export function compare(number: string, reply: string, exp: number, hosted: bool
       hosted,
       script: `
         ${clean}
-        const reply = '${reply}';
+        document.currentScript.remove();
+        let reply = '${reply}';
         const actions = document.querySelector('#actions');
         const status = document.querySelector('#status');
         const field = document.querySelector('textarea');
@@ -136,11 +133,27 @@ export function compare(number: string, reply: string, exp: number, hosted: bool
         const link = document.querySelector('#open');
         const match = document.querySelector('#match');
         const copy = document.querySelector('#copy');
-        const stop = () => location.replace('/api/signin/finish');
+        // The site can go offline while the comparison tab is still open.
+        let timer;
+        function stop([title, detail] = ${JSON.stringify(expiredMessage)}) {
+          if (!actions.isConnected) return;
+          clearInterval(timer);
+          reply = '';
+          match.checked = false;
+          link.removeAttribute('href');
+          field.value = '';
+          actions.remove();
+          document.title = title + ' · AniTrack';
+          const heading = document.querySelector('h1');
+          heading.textContent = title;
+          document.querySelector('main > p').textContent = detail;
+          heading.tabIndex = -1;
+          heading.focus();
+        }
         function checkTime() {
+          if (!actions.isConnected) return false;
           const left = Math.ceil((${exp} * 1000 - Date.now()) / 1000);
           if (left <= 0) {
-            actions.hidden = true;
             stop();
             return false;
           }
@@ -148,7 +161,7 @@ export function compare(number: string, reply: string, exp: number, hosted: bool
           return true;
         }
         if (!checkTime()) return;
-        setInterval(checkTime, 1000);
+        timer = setInterval(checkTime, 1000);
         match.checked = false;
         match.onchange = () => {
           if (!checkTime()) return;
@@ -184,10 +197,9 @@ export function compare(number: string, reply: string, exp: number, hosted: bool
             field.select();
           }
         };
-        document.querySelector('[value=cancel]').onclick = () => location.replace('/api/signin/canceled');
+        document.querySelector('[value=cancel]').onclick = () => stop(${JSON.stringify(canceledMessage)});
         actions.hidden = false;
-        addEventListener('pagehide', () => { actions.hidden = true; });
-        addEventListener('pageshow', event => { if (event.persisted) stop(); });`
+        addEventListener('pagehide', () => stop(), { once: true });`
     }
   );
 }
