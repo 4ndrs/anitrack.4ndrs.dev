@@ -53,9 +53,15 @@ It prints the port to use with the [desktop trial](https://github.com/4ndrs/anit
 Keep it running until you close the trial app, then press Ctrl+C. Use only
 the two sample accounts. No AniList application, password or token is needed.
 
-The server listens on the IPv4 loopback interface. The desktop keeps a random
-verifier in memory. The browser binds the attempt when you select Continue.
-After sample approval, compare the number with the app. The return link only
+The sample server and the desktop app both run on this computer. The app
+opens `127.0.0.1:49187` before launching the browser. Only one sign-in can
+use this port at a time. When you select Continue, the server associates
+this browser with the pending attempt.
+
+The sample provider redirects to the app with a code and a random state
+value. The app checks that state and sends the result to the server by
+POST, along with a verifier held in memory. The browser returns to a clean
+confirmation URL. Compare its number with the app. The return link only
 wakes the waiting app. Choosing a one-time code disables automatic redemption.
 The app must prove it started the attempt either way. It checks the sample
 profile before asking you to confirm.
@@ -64,7 +70,13 @@ An attempt lasts up to five minutes, with at most one minute after approval.
 The server keeps temporary state in one process. It drops a claim before
 exchanging it, even if the exchange fails. Stopping the server discards all
 outstanding attempts. The sample provider accepts each synthetic access token
-once to return a fictional identity.
+once to return a fictional identity. Five incorrect proofs or fallback
+codes end the attempt.
+
+The sample provider checks a separate PKCE challenge for each grant. The
+desktop proof identifies the waiting app to the server. It cannot prove
+which authorization produced a code. That check depends on the provider.
+The trial makes no assumption about AniList enforcing PKCE.
 
 This code runs outside `public/` and has no Vercel route. Keep the existing
 manual desktop login for real accounts. Before a live trial, review provider

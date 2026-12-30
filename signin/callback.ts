@@ -41,11 +41,13 @@ const redirect = (location: string) => new Response(null, { status: 303, headers
 // across workers. A shared implementation needs atomic claims and expiry.
 export function callback(origin: string, provider: Provider, now: () => number) {
   const attempts = new Map<string, Attempt>();
-  const cookie = origin.startsWith('https:') ? '__Host-anitrack' : 'trial';
+  // The simulated provider and the desktop share a host. Ports do not isolate cookies.
+  const secure = origin.startsWith('https:');
+  const cookie = secure ? '__Host-anitrack' : 'trial';
   const key = randomBytes(32);
   const mac = (value: string) => createHmac('sha256', key).update(value).digest('base64url');
   const setCookie = (name: string, value: string) =>
-    `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300${cookie.startsWith('__Host-') ? '; Secure' : ''}`;
+    `${name}=${value}; Path=${secure ? '/' : prefix + 'browser/'}; HttpOnly; SameSite=Lax; Max-Age=300${secure ? '; Secure' : ''}`;
   const starts: number[] = [];
   function purge() {
     for (const [id, a] of attempts) if (a.expires <= now()) attempts.delete(id);
@@ -54,7 +56,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
   async function desktop(route: string, req: Request) {
     if (req.headers.has('origin') || req.headers.get('content-type') !== 'application/json')
       return failed(403);
-    const { id, challenge, verifier, code } = await req.json();
+    const { id, challenge, verifier, code, state, error } = await req.json();
     purge();
     if (route === 'start') {
       if (!valid(challenge)) return failed();
@@ -74,13 +76,31 @@ export function callback(origin: string, provider: Provider, now: () => number) 
         next: 0
       };
       attempts.set(a.id, a);
-      return Response.json({ id: a.id, number: a.number });
+      return Response.json({ id: a.id, number: a.number, state: a.state });
     }
     const a = attempts.get(id);
     if (!a) return failed(410);
-    if (!valid(verifier) || !equal(hash(verifier), a.challenge)) return failed(403);
+    const rejectProof = () => {
+      if (++a.failures >= 5) attempts.delete(id);
+      return failed(403);
+    };
+    if (!valid(verifier) || !equal(hash(verifier), a.challenge)) return rejectProof();
     if (route === 'cancel') {
       attempts.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    if (route === 'handoff') {
+      if (a.phase !== 'authorizing') return failed(409);
+      if (!valid(state) || !equal(state, a.state)) return rejectProof();
+      if (error === 'access_denied' && code === undefined) {
+        attempts.delete(id);
+        return new Response(null, { status: 204 });
+      }
+      if (error !== undefined || typeof code !== 'string' || !code || code.length > 4096)
+        return failed();
+      a.grant = code;
+      a.phase = 'compare';
+      a.expires = Math.min(now() + 60000, a.expires);
       return new Response(null, { status: 204 });
     }
     if (!a.grant || (a.phase !== 'automatic' && a.phase !== 'manual')) return failed(409);
@@ -88,10 +108,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
     a.next = now() + 1000;
     if (a.phase === 'manual') {
       if (typeof code !== 'string' || !code) return failed(409);
-      if (!a.digest || !equal(mac(code), a.digest)) {
-        if (++a.failures >= 5) attempts.delete(id);
-        return failed(403);
-      }
+      if (!a.digest || !equal(mac(code), a.digest)) return rejectProof();
     } else if (code) return failed(409);
     // Claim before the first await. Even a failed exchange consumes the grant.
     attempts.delete(id);
@@ -103,7 +120,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
     const { pathname, searchParams: q } = new URL(req.url);
     const route = pathname.slice(prefix.length);
     if (!pathname.startsWith(prefix)) return failed(404);
-    if (['start', 'cancel', 'redeem'].includes(route))
+    if (['start', 'cancel', 'handoff', 'redeem'].includes(route))
       return req.method === 'POST' && !q.size ? desktop(route, req) : failed();
     const post = req.method === 'POST';
     if (
@@ -117,7 +134,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
     const cookies = new URLSearchParams((req.headers.get('cookie') || '').replace(/; */g, '&'));
     const session = one(cookies, cookie);
     const current = [...attempts.values()].find(a => a.cookie === hash(session));
-    if (route === 'begin' && !post && q.size === 1) {
+    if (route === 'browser/begin' && !post && q.size === 1) {
       const a = attempts.get(one(q, 'id'));
       if (!a || a.phase !== 'created') return failed();
       // Link previews and abandoned pages must not claim an attempt.
@@ -126,14 +143,17 @@ export function callback(origin: string, provider: Provider, now: () => number) 
         page(
           'Connect to AniTrack',
           'Try signing in with a sample account. No real account or password is needed.',
-          form(prefix + 'begin', mac(a.csrf + nonce), { continue: 'Continue', cancel: 'Cancel' })
+          form(prefix + 'browser/begin', mac(a.csrf + nonce), {
+            continue: 'Continue',
+            cancel: 'Cancel'
+          })
         ),
         {
           headers: { 'set-cookie': setCookie(cookie + '-begin', nonce) }
         }
       );
     }
-    if (route === 'begin' && post && !q.size && body.size === 2) {
+    if (route === 'browser/begin' && post && !q.size && body.size === 2) {
       const nonce = one(cookies, cookie + '-begin');
       if (!valid(nonce)) return failed(403);
       const a = [...attempts.values()].find(
@@ -157,20 +177,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
     }
     const a = current;
     if (!a || !valid(session)) return failed();
-    if (route === 'callback' && !post && a.phase === 'authorizing') {
-      if (q.size !== 2 || !equal(one(q, 'state'), a.state)) return failed();
-      if (one(q, 'error') === 'access_denied') {
-        attempts.delete(a.id);
-        return redirect(prefix + 'denied');
-      }
-      const code = one(q, 'code');
-      if (!code || code.length > 4096) return failed();
-      a.grant = code;
-      a.phase = 'compare';
-      a.expires = Math.min(now() + 60000, a.expires);
-      return redirect(prefix + 'confirm');
-    }
-    if (q.size || route !== 'confirm') return failed();
+    if (q.size || route !== 'browser/confirm') return failed();
     if (post) {
       if (body.size !== 2 || !equal(one(body, 'csrf'), a.csrf)) return failed(403);
       const choice = one(body, 'choice');
@@ -187,7 +194,10 @@ export function callback(origin: string, provider: Provider, now: () => number) 
             'Return to AniTrack',
             'Allow your browser to open the app. If nothing happens, use a code instead.',
             `<a href="${wake}">Open AniTrack again</a>` +
-              form(prefix + 'confirm', a.csrf, { manual: 'Use a code instead', cancel: 'Cancel' }),
+              form(prefix + 'browser/confirm', a.csrf, {
+                manual: 'Use a code instead',
+                cancel: 'Cancel'
+              }),
             true
           )
         );
@@ -203,12 +213,13 @@ export function callback(origin: string, provider: Provider, now: () => number) 
             'Enter it within ' +
               Math.ceil((a.expires - now()) / 1000) +
               ' seconds in the app where you started. Never share it.',
-            `<output>${code}</output>` + form(prefix + 'confirm', a.csrf, { cancel: 'Cancel' })
+            `<output>${code}</output>` +
+              form(prefix + 'browser/confirm', a.csrf, { cancel: 'Cancel' })
           )
         );
       }
     }
-    if (!post && route === 'confirm' && a.phase === 'compare') {
+    if (!post && route === 'browser/confirm' && a.phase === 'compare') {
       return new Response(
         page(
           'Does this number match?',
@@ -216,7 +227,7 @@ export function callback(origin: string, provider: Provider, now: () => number) 
             Math.ceil((a.expires - now()) / 1000) +
             ' seconds.',
           `<output>${a.number}</output>` +
-            form(prefix + 'confirm', a.csrf, {
+            form(prefix + 'browser/confirm', a.csrf, {
               open: 'Open AniTrack',
               manual: 'Use a code instead',
               cancel: 'Cancel'

@@ -10,7 +10,7 @@ const users = new Map([
 ]);
 const deny = () => new Response(null, { status: 400 });
 
-function samples(now: () => number) {
+function samples(now: () => number, loopback: string) {
   type Grant = { state: string; challenge: string; expires: number; user?: string };
   const grants = new Map<string, Grant>();
   const viewers = new Map<string, { user: string; expires: number }>();
@@ -75,14 +75,17 @@ function samples(now: () => number) {
       }
       return new Response(null, {
         status: 303,
-        headers: { location: prefix + 'callback?state=' + state + '&' + result }
+        headers: { location: loopback + prefix + 'callback?state=' + state + '&' + result }
       });
     }
   };
 }
 
-export async function startTrial(now = Date.now) {
-  const provider = samples(now);
+export async function startTrial(now = Date.now, callbackPort = 49187) {
+  if (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535)
+    throw Error('Invalid loopback port');
+  const loopback = 'http://127.0.0.1:' + callbackPort;
+  const provider = samples(now, loopback);
   const server = createServer();
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -141,10 +144,12 @@ export async function startTrial(now = Date.now) {
       out.writeHead(res.status, {
         ...Object.fromEntries(res.headers),
         'cache-control': 'no-store',
-        'referrer-policy': path === prefix + 'callback' ? 'no-referrer' : 'strict-origin',
+        'referrer-policy':
+          path === '/sample/authorize' && res.status === 303 ? 'no-referrer' : 'strict-origin',
         'x-content-type-options': 'nosniff',
         'content-security-policy':
-          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" +
+          (path === '/sample/authorize' ? ' ' + loopback : '')
       });
       out.end(await res.text());
     } catch {
