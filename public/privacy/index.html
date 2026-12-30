@@ -15,12 +15,15 @@
   </header>
 
   <main>
-    <time datetime="2026-12-29">Last updated December 29, 2026</time>
+    <time datetime="2026-12-30">Last updated December 30, 2026</time>
     <h1>Privacy</h1>
-    <p>AniTrack keeps a copy of your library on your computer and syncs directly with AniList. Your library and access token never pass through this website.</p>
+    <p>AniTrack keeps a copy of your library on your computer and syncs directly
+      with AniList. Your library never passes through this website. When you
+      paste your access token into AniTrack, the website never receives it.</p>
     <nav aria-label="On this page">
       <a href="#device">On your computer</a>
       <a href="#anilist">AniList</a>
+      <a href="#browser-sign-in">Browser sign-in</a>
       <a href="#remove">Remove your data</a>
       <a href="#site">This website</a>
       <a href="#contact">Contact</a>
@@ -53,6 +56,37 @@
         Deleting an entry in the app removes it from your AniList account too.
         See <a href="https://www.iubenda.com/privacy-policy/909656">AniList’s privacy policy</a>
         for how it handles your data.</p>
+    </section>
+
+    <section id="browser-sign-in">
+      <h2>Browser sign-in</h2>
+      <p><strong>Browser sign-in isn’t available yet.</strong> I’m working on
+        an optional way to connect without pasting a token. Here’s how I plan
+        to handle your information.</p>
+
+      <h3>What passes through this website</h3>
+      <p>AniTrack sends a random ID and a temporary public key for each sign-in.
+        This site uses cookies that last up to five minutes to match your
+        browser to that request. You enter your password only on AniList.</p>
+      <p>When you approve access, AniList sends a code back to this site.
+        My sign-in service on Vercel exchanges it for an access token and
+        briefly holds the token in memory to encrypt it for the waiting app.
+        The service doesn’t save the token in a database or fetch your library.</p>
+      <p>The return URL includes the code and a random value used to check
+        the request. The access token stays out of that URL. I can view
+        <a href="https://vercel.com/docs/logs/runtime">Vercel’s request logs</a>,
+        which may include the code and the random value. I haven’t verified
+        how long Vercel keeps all copies.</p>
+
+      <h3>What you control</h3>
+      <p>Only continue if you started sign-in and the six digits in your
+        browser match those in AniTrack. You can open AniTrack from the
+        browser or copy and paste the same encrypted reply. Your browser
+        history, system tools or clipboard manager may keep a copy.</p>
+      <p>AniTrack checks your username directly with AniList and asks before
+        saving the login. <strong>Canceling in AniTrack doesn’t revoke access
+        you already granted.</strong> You can revoke it in
+        <a href="https://anilist.co/settings/apps">AniList’s Apps settings</a>.</p>
     </section>
 
     <section id="remove">
@@ -93,8 +127,8 @@
       <p>I’m Andres. I maintain AniTrack and run this website.</p>
       <p>If you have any questions about privacy or want to request access to or
         deletion of information you’ve shared with me, you can reach me at <a href="mailto:me@4ndrs.dev">me@4ndrs.dev</a>.</p>
-      <p>I don’t have access to your local library, credentials or AniList account.
-        Please don’t include your access token or database in your message.</p>
+      <p>I can’t see the files on your computer. Please don’t send me your
+        database, access token, sign-in links or copied sign-in responses.</p>
 
       <h3>How I handle requests</h3>
       <p>My email providers process your address and message to deliver our mail.
