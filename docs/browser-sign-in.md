@@ -1,173 +1,148 @@
 # Browser sign-in for AniTrack
 
-Draft contract for [website #6][review] · 30 December 2026
+Design decision for [website #6][review] · 30 December 2026
 
-**For discussion.** This review authorizes no live requests, registration,
-deployment or change to the released app.
+Start sign-in in AniTrack and approve access in your browser. Compare the
+six-digit number on the website with the one in AniTrack, then choose
+**Open AniTrack** to send the encrypted reply automatically. If that fails,
+copy the same reply and paste it into AniTrack. Check the AniList username
+in the app before saving. Manual token entry remains available.
 
-## What the user sees
+Only the waiting AniTrack instance can open the reply. Vercel handles the
+browser callback without a database. AniTrack needs no HTTP listener.
+**Browser sign-in stays disabled.** Deployment and activation require separate approval.
 
-1. In Account, choose **Sign in with AniList**. Keep AniTrack open. It shows
-   a short matching number and opens the system browser.
-2. Approve access on AniList. On the return page, check the number against
-   the open app. Only continue if you started the request on this computer.
-3. Choose **Open AniTrack**. The browser may ask permission. If the link
-   fails, choose **Use a code instead** and enter the one-time code in the
-   waiting app. The matching number and fallback code have different jobs.
-4. AniTrack shows the verified username. Confirm the account before saving.
-   A returning profile opens offline. A new profile starts empty until
-   **Sync list**. Keep manual sign-in available throughout.
+## What we verified
 
-## What needs registering
+- A local-only isolated Mac check received the expected AniList `state`
+  on both denial and approval. The approved code exchanged successfully
+  with a verifier, and AniTrack queried [Viewer][viewer] directly. The
+  trial did not save the login or sync the library. AniList may retain
+  the grant. The hosted redirect and provider enforcement of
+  [PKCE][pkce] remain unverified, as do code lifetime and single use.
+  [AniList's guide][auth] describes broad, year-long access without scopes
+  or refresh tokens. Its [code grant][grant] and [published source][source]
+  describe a code in the redirect query and a client secret for exchange.
+- **Rollout blocker.** Valid state and cookies bind a browser session,
+  but they cannot prove that a code was issued for that session. A leaked
+  code could be substituted into a different valid session unless AniList
+  enforces PKCE or an equivalent binding. A successful exchange with a
+  correct verifier alone cannot establish enforcement. Demonstrate rejection
+  of omitted and wrong verifiers and a substituted code in separately
+  approved provider tests. Keep the feature disabled until that binding
+  is verified. [OAuth Security BCP §2.1.1][bcp]
+- **Hosting exposure.** A synthetic preview GET exposed `code` and
+  `state` in Vercel runtime logs. The synthetic POST body was absent from
+  the logs inspected. Retention and pre-storage redaction remain unverified.
+  Cleaning the URL affects the browser after the request reaches Vercel.
+  [Vercel runtime logs][logs]
 
-The maintainer registers one AniList application with the exact HTTPS return
-address `https://anitrack.4ndrs.dev/api/signin/callback`. Its secret stays
-in the production function. People installing AniTrack need no developer
-account. A small TypeScript function handles sign-in. A short-lived shared
-store coordinates separate requests. Sync and edits still go directly from
-the desktop to AniList.
+## Website and desktop contract
 
-The installed app also declares a URL scheme so a browser can bring it forward.
-Use the existing [bundle identifier][packaging] and a single literal link,
-`dev.4ndrs.anitrack:/signin`. It carries **no parameters or credentials**.
+The [website function][callback] uses only
+`https://anitrack.4ndrs.dev/api/signin/`. Register exactly
+`https://anitrack.4ndrs.dev/api/signin/callback` for AniList. Keep provider
+credentials, the session authentication key and the separate reply signing
+key in production Vercel configuration. Keep previews on synthetic data.
 
-- On macOS, declare `CFBundleURLTypes` in the bundle before signing. Route
-  [AppKit URL events][mac] to the existing Slint event loop, including when
-  the app is already running. Check the packaged build with Homebrew.
-- On Linux, add [`x-scheme-handler/dev.4ndrs.anitrack`][mime] to the
-  [desktop entry][desktop] and accept one URL through [`%u`][exec]. Forward
-  only a wake-up signal to the waiting process through user-private IPC.
-  Reject other users. Avoid a second library window. Verify Gentoo and
-  [desktop-integrated and standalone AppImages][appimage]. Leave the
-  user's default handler alone.
+1. **Start.** The [desktop app][app] creates a random attempt ID and a
+   temporary encryption key pair. It keeps the private key in memory and
+   sends the ID and public key to `POST start`. The server returns an
+   authenticated ticket binding those fields to a six-digit number and
+   five-minute deadline. AniTrack shows the number and opens
+   `GET browser/begin` with the ticket in the URL fragment.
+2. **Authorize.** The page removes the fragment before enabling its form.
+   `POST browser/begin` checks the ticket, exact origin and cookie-bound
+   CSRF nonce. It issues a short-lived authenticated `__Host-anitrack`
+   cookie binding the attempt to fresh random state. Hosted cookies use
+   Secure, HttpOnly, SameSite=Lax and Path=/. Send the user to AniList's
+   fixed endpoint with the registered redirect, state and S256 challenge.
+   The server derives the verifier from authenticated state using the
+   session key and a dedicated purpose.
+3. **Exchange.** `GET callback` requires a live cookie, exactly one
+   matching state and either a single code or explicit denial. Reject
+   duplicates, conflicts and malformed fields. Clear the matching session
+   cookie on denial or exchange completion. Exchange promptly using the
+   fixed AniList token endpoint, the registered redirect, client credentials
+   and verifier. Bound the request time and response size. Disable retries
+   and redirects. Keep the plaintext token only in function memory while
+   constructing the reply.
+4. **Return the reply.** The function signs the JSON claims with Ed25519
+   and seals the signed bytes to the attempt public key using libsodium's
+   sealed box. The claims carry `iss` (`https://anitrack.4ndrs.dev`),
+   `aud` (`anitrack-desktop`), `id`, `key` (recipient public key),
+   `exp` (Unix seconds) and `token`. Use unpadded base64url and bound the
+   encoded reply to 32,768 characters. It expires at most 60 seconds after
+   exchange, within the five-minute attempt. Serve the HTML directly and
+   replace the callback URL before showing the comparison controls. If the
+   page fails or is reloaded, start again.
+5. **Compare and deliver.** Only enable delivery after the user confirms
+   that the numbers match. Explain that approving a link started by someone
+   else can give them access. **Open AniTrack** uses
+   `dev.4ndrs.anitrack:/signin?reply=…`. **Copy sign-in response** copies
+   the same ciphertext for explicit paste. Never copy or read the clipboard
+   in the background. [Comparison and phishing guidance][phishing]
+6. **Accept locally.** Both inputs go through the same bounded parser and
+   signature and claim checks after decryption. Pin the hosted Ed25519
+   public key in the build with `ANITRACK_SIGNIN_PUBLIC_KEY` and require
+   any key advertised by `start` to match it. Check the issuer, audience,
+   attempt ID, recipient key and deadline. Accept once and discard the
+   private key. Ignore duplicate and late deliveries. Cancel, quit, expiry,
+   a new attempt or profile change invalidates pending work.
+7. **Verify and save.** Query AniList directly for a positive account ID
+   and nonempty username. Reconnect only to the same ID. Show the username
+   and ask before saving. Recheck the attempt and profile before committing
+   through the existing profile and OS credential store flow. Preserve
+   saved credentials and offline edits on failure. Sync remains manual.
 
-Treat every URL as untrusted. Reject any other spelling, host, query,
-fragment or extra argument. A competing handler can intercept the wake-up
-or another page can trigger it. Neither grants access. Ignore it with no
-pending sign-in. A cold start cannot resume a secret lost on quit.
-See [RFC 8252 §§7–8][native] on system browsers and scheme interception.
+Clearing the cookie cannot stop concurrent callbacks or replay of a copied
+cookie. Single acceptance is local to AniTrack. Canceling locally
+invalidates delivery and cannot revoke a grant already issued by AniList.
 
-## Provider evidence and open questions
+## Before rollout
 
-[AniList's guide][auth] documents broad access, one-year tokens, no scopes
-and no refresh tokens. Its [code grant][grant] requires an exact redirect,
-returns a code in the query and uses a server secret at the token endpoint.
-The [implicit flow][implicit] puts the access token in a fragment, so I would
-keep it out of the new callback.
-
-The [published instructions][source] do not establish whether AniList echoes
-`state` on approval and denial, enforces S256 PKCE, rejects mismatched or
-missing verifiers, or how long a code remains valid. No live behavior was
-tested. Confirm those points, single use and redirect matching through
-provider documentation or a separately approved isolated test. A successful
-exchange alone cannot establish enforcement. Require state and S256 for
-this design. Stop and revisit it if either is unavailable. Follow
-[RFC 9700 §§2.1, 4.5–4.8][bcp] and [RFC 7636][pkce].
-
-## Proposed handoff
-
-The proposed endpoints share the fixed production origin and `/api/signin/`
-prefix. Use HTTPS, exact methods and bounded input. All random values come
-from an OS-backed secure generator. Each proof has a separate purpose.
-
-1. **Start.** Rust generates a fresh 32-byte verifier held only in memory.
-   `POST start` takes its S256 challenge. The server creates a random
-   32-byte transaction ID, a six-digit comparison number and a five-minute
-   deadline. Return the ID, number and deadline. Rust builds the browser
-   URL from the fixed origin and public ID. Never accept a destination URL.
-2. **Bind the browser.** `GET begin` with that ID serves a same-origin
-   confirmation form. Bind the first valid POST to a fresh random
-   `__Host-anitrack` cookie (Secure, HttpOnly, SameSite=Lax, Path=/). Require the
-   expected Origin and a CSRF nonce on browser forms. Create a separate
-   one-use random state and server-side PKCE verifier per attempt.
-   Use the server verifier for AniList and the desktop verifier only for
-   the handoff. Supersede any earlier attempt bound to the same cookie.
-   Redirect only to AniList's fixed authorize endpoint with the registered
-   redirect, client ID, response type code, state and server S256 challenge.
-3. **Return.** On `GET callback` require exactly one matching state,
-   the bound cookie, a live attempt and either one code or a denial.
-   Reject ambiguous inputs. Consume state atomically. End a bound denial.
-   Keep the authorization code encrypted for at most 60 seconds, bounded
-   by the initial deadline and provider lifetime. Immediately redirect
-   with 303 to a clean same-origin page. Show the comparison number and
-   time left there. A mismatched number means cancel. Explain that approving
-   someone else's link could give them access. This check depends on the
-   user comparing both screens, a [known phishing risk][phishing].
-4. **Return to the app.** The **Open AniTrack** button confirms the match
-   via a same-origin POST. On success, try the fixed app link and offer a
-   retry button if the browser blocks it. On wake, the waiting app sends
-   its ID and verifier to `POST redeem`. No background polling is required.
-   A bound browser POST can instead move an unclaimed, confirmed attempt
-   to manual mode atomically, disabling automatic redemption. Display
-   eight random base32 characters once. In manual mode also require that
-   code in the redemption body. Keep only a keyed digest and allow five
-   guesses per attempt.
-   Never send the comparison number as proof.
-5. **Redeem once.** Check mode, deadline and desktop proof before an
-   atomic claim. Only the winner can exchange the stored authorization
-   code with AniList via POST using the server PKCE verifier, fixed
-   redirect, client credentials and authorization code grant. Disable
-   redirects. Return the token only in that desktop HTTPS response.
-   Never save it on the server. Consume the attempt even on timeout,
-   exchange failure or lost response. Start fresh on uncertainty.
-6. **Verify locally.** Query AniList [Viewer][viewer] directly. Require a
-   positive ID and nonempty name. Split verification from saving so a
-   canceled or stale result can never commit. Reconnect requires the
-   original profile ID. For Add account, show the verified identity before
-   replacing a login or selecting a profile. Persist only via the OS
-   credential store and existing profile transaction. Never sync on login.
-
-## Failure boundaries and retention
-
-- Keep one active attempt per app. Invalidate it on cancel, timeout, quit,
-  new attempt or profile change. Send a best-effort `POST cancel` with
-  desktop proof, discard the verifier and ignore late responses. A bound
-  browser can also cancel. Use atomic transitions across instances.
-  Tag each request locally so old results cannot complete a new login.
-  If the store fails, stop.
-- Use an expiring store with persistence and backups disabled. Store only
-  the transaction fields above, hashed session identifiers, mode, deadlines
-  and attempt counters. Protect the provider verifier and code with managed
-  encryption. Delete on completion, cancellation or expiry. Clear the cookie.
-  Start with five starts per minute per source and one redemption attempt
-  per second per session. Use short-lived counters and return 429 with
-  retry guidance. Do not retain a history of devices or accounts.
-- Serve no third-party content on sign-in pages. Set no-store, no-referrer,
-  a restrictive CSP and frame denial. Exclude these routes from analytics,
-  traces, caches, payload capture and error reports. Reject browser-origin
-  requests to desktop-only routes and disable CORS. Return fixed errors.
-  Never echo provider responses.
-- **Hosting check.** The provider's callback query can appear in history
-  and [Vercel request logs][logs]. A 303 cannot scrub earlier copies.
-  Prove with synthetic markers that query values, cookies, headers and
-  bodies are excluded from platform logs, drains and diagnostics. Verify
-  actual metadata retention. If unavailable, keep the callback disabled
-  and reconsider hosting. Keep production credentials out of previews.
-- Only a rejected saved credential should prompt reauthorization. On network
-  errors, throttling or credential-store failure, keep the existing
-  profile, login and unsent edits. Discard any uncommitted candidate.
-
-## Checks before rollout
-
-- Test a fake provider and isolated credentials first. Cover approval,
-  denial, missing and duplicate fields, mismatched state, cookie or
-  verifier, injected codes, expired grants, replay and simultaneous
-  redemption. Race cancellation, fallback and switching profiles against
-  late replies. Simulate store outages, 429s and lost exchange responses.
-- On macOS and Linux, try an existing and a new profile, two windows,
-  blocked links, a different handler, fallback, cold start and revoked
-  access. Verify offline edits stay with their owner. Inspect logs and
-  browser navigation using harmless markers only.
-- Agree on this contract before [callback work][callback] and
-  [desktop implementation][app]. Resolve [provider questions][terms] and
-  revise the [privacy notice][privacy] before activation. It currently
-  says the website never handles tokens. Disclose transient processing,
-  the session cookie, host, store and actual retention. Require separate
-  approval for live testing, deployment and activation.
-- To roll back, turn off new attempts and exchanges, invalidate outstanding
-  sessions and retain manual login. Existing saved profiles keep syncing
-  directly. If credentials are exposed, disable the integration, rotate
-  the app secret and direct affected users to revoke access on AniList.
+- Resolve the [provider review][terms], verify the exact hosted redirect
+  and provider code binding, and obtain separate approval for deployment
+  and activation. Test denial, malformed and oversized inputs, wrong
+  cookies and origins, expiry, concurrent callbacks, replay, key mismatch,
+  account mismatch, cancellation, back navigation and provider failures
+  with a fake provider before requesting live checks.
+- Use `Cache-Control: no-store`, no third-party content and a restrictive
+  CSP with fresh nonces, `default-src 'none'`, `frame-ancestors 'none'`
+  and `base-uri 'none'`. On callback pages including errors use
+  `Referrer-Policy: no-referrer` and `form-action 'none'`. On query-free
+  form pages use `same-origin` and `form-action 'self'` to preserve the
+  [Origin header][origin]. Reject missing, null and foreign origins on form
+  POSTs and disable CORS.
+- Verify [macOS URL registration][packaging] before signing and delivery
+  via [AppKit events][mac]. On Linux register the [scheme][mime] in the
+  [desktop entry][desktop] with [`%u`][exec], validate the argument and
+  forward only the bounded reply over user-private IPC. Leave existing
+  default handlers alone. Check macOS and Linux packages, including
+  Homebrew, Gentoo and [AppImage][appimage]. Exercise missing or [competing
+  handlers][native], cold starts, truncated links, long replies, paste and
+  delivery races. The app should ignore replies without a waiting attempt.
+- Confirm platform rate limits and request size limits before activation.
+  Cover public start and browser routes and callback bursts. Exercise
+  throttling and timeouts with synthetic traffic and preserve manual sign-in
+  and offline edits on failure. In-memory function counters cannot enforce
+  shared limits across Vercel instances.
+- Use fixed errors and exclude sign-in data from app logs, analytics,
+  traces and error reports. Restrict Vercel log access and retention.
+  Inspect logs, history, referrers, caches, process arguments and clipboard
+  behavior with synthetic markers. Update the [privacy notice][privacy]
+  before activation. Before sending the user to AniList, explain that the
+  website briefly handles the token after approval. Document maintainer
+  access, cookies, Vercel query logs, retention uncertainty, ciphertext
+  copies and revocation.
+- Rehearse disabling starts and exchanges, stopping new desktop attempts
+  and letting outstanding replies expire. Keep manual token entry and
+  direct sync available. Rotating the session key invalidates in-flight
+  tickets and cookies. With a single desktop pin, coordinate signing key
+  changes with a desktop update or a separately reviewed overlap plan.
+  Keep sign-in disabled if the served signer and desktop pin disagree.
+  On exposure, rotate affected secrets, retire compromised desktop pins
+  and direct affected users to revoke access on AniList.
 
 [review]: https://github.com/4ndrs/anitrack.4ndrs.dev/issues/6
 [terms]: https://github.com/4ndrs/anitrack.4ndrs.dev/issues/11
@@ -183,10 +158,10 @@ from an OS-backed secure generator. Each proof has a separate purpose.
 [appimage]: https://docs.appimage.org/user-guide/run-appimages.html
 [auth]: https://docs.anilist.co/guide/auth/
 [grant]: https://docs.anilist.co/guide/auth/authorization-code
-[implicit]: https://docs.anilist.co/guide/auth/implicit
 [source]: https://github.com/AniList/docs/blob/9054fce63f901c0aa2747454a51497ab74244e6e/docs/guide/auth/authorization-code.md
-[bcp]: https://www.rfc-editor.org/rfc/rfc9700.html
+[bcp]: https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1
 [native]: https://www.rfc-editor.org/rfc/rfc8252.html
 [pkce]: https://www.rfc-editor.org/rfc/rfc7636.html
 [phishing]: https://www.rfc-editor.org/rfc/rfc8628.html#section-5.4
 [logs]: https://vercel.com/docs/logs/runtime
+[origin]: https://fetch.spec.whatwg.org/#append-a-request-origin-header
