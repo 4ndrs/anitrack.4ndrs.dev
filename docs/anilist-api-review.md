@@ -1,10 +1,12 @@
 # AniList API review for shared sign-in
 
-Review for [#11](https://github.com/4ndrs/anitrack.4ndrs.dev/issues/11) · 30 December 2026
+Review for [#11](https://github.com/4ndrs/anitrack.4ndrs.dev/issues/11) · 31 December 2026
 
-**Keep shared sign-in off.** I recommend keeping direct desktop sync and
-[manual connection][manual] while resolving the questions below. The owner still
-needs to decide whether to enable shared sign-in.
+**Proceed with the authorization code flow.** The [rollout decision][decision]
+keeps the existing safeguards and accepts the uncertainty about provider
+code binding. We can implement the feature without provider outreach.
+Deployment and activation still require separate approval. Keep direct
+desktop sync and [manual connection][manual] available.
 
 ## What makes AniTrack a client
 
@@ -14,7 +16,8 @@ and using the API for storage or backups.
 
 AniList manages the account and authoritative list. The [desktop client][sync]
 refreshes on request, saves edits locally and tries to send them immediately.
-It [checks the viewer][viewer] before [retrying that account's edits][refresh].
+It [checks the viewer][viewer] when connecting and [retries edits for the
+same account][refresh] during sync.
 AniList confirms [additions][add] and [deletions][delete]. The [website][privacy]
 hosts no libraries. This supports a complementary role. Keep independent
 tracking accounts, catalog mirrors and hosted backups out of scope.
@@ -47,7 +50,7 @@ Preserve removal controls and warn before discarding unsent edits.
   Share the cooldown across desktop GraphQL operations. Test that a simulated
   429 blocks the next operation through `Retry-After` and `X-RateLimit-Reset`.
 
-## Before rollout
+## Account access and open questions
 
 [Public search][search] works signed out. [AniList requires OAuth][auth] for
 private data and writes. Tokens grant broad access without scopes or refresh
@@ -55,41 +58,40 @@ tokens. Explain this before connection and reauthorize after one year or on
 revocation. Keep tokens in the OS credential store. The guide describes app
 registration and does not specify a separate review process for this use.
 
-**Get owner approval before any outreach.** Ask AniList whether this offline
-client qualifies as complementary, what retention is acceptable after disconnect
-or revocation, what rights and credits apply to cached art and public screenshots,
-and whether a shared desktop registration requires review. Recheck the
-[commercial terms][terms] before monetizing. Noncommercial use is free.
-Monthly revenue below $150 is free and above $150 requires a license.
-Clarify the exact threshold if relevant.
+The published terms leave questions about offline retention after
+disconnect, artwork in screenshots and shared registration. This review
+records our interpretation. AniList has not endorsed it. Keep the scope
+limited to a client for AniList and revisit these points if the provider
+changes its guidance or raises a concern. Get owner approval before any
+outreach. Recheck the [commercial terms][terms] before monetizing.
 
-Record answers or remove uncertain uses before reconsidering. Follow the
-[roadmap] through security review, callback and desktop integration. Update the
-[privacy notice][privacy] for verified release behavior, including per-profile
-removal, the shared app name for revocation, what the browser and host receive,
-logs and retention. The [proposed code exchange][design] would put a token in server memory
-briefly. The current notice says tokens never pass through the site. Correct
-that claim before activating the exchange.
-Require explicit owner approval before enabling live sign-in.
+The [hosted exchange][design] keeps the client secret on the server and
+briefly handles the access token in memory. It sends an S256 challenge
+and verifier. We do not rely on AniList enforcing PKCE. The
+[privacy notice][privacy] distinguishes manual sign-in from browser sign-in
+and covers cookies, request logs, encrypted replies and revocation.
+Review the [profile removal instructions][profiles] alongside the desktop
+release that introduces saved profiles.
 
+[decision]: https://github.com/4ndrs/anitrack.4ndrs.dev/issues/22
+[profiles]: https://github.com/4ndrs/anitrack.4ndrs.dev/pull/14
 [terms]: https://docs.anilist.co/guide/terms-of-use
 [auth]: https://docs.anilist.co/guide/auth/
-[design]: https://github.com/4ndrs/anitrack.4ndrs.dev/issues/6
+[design]: hosted-sign-in.md
 [limits]: https://docs.anilist.co/guide/rate-limiting
 [covers]: https://docs.anilist.co/reference/object/mediacoverimage
 [license]: https://www.iubenda.com/privacy-policy/909656
-[roadmap]: https://github.com/4ndrs/anitrack.4ndrs.dev/issues/1
 [page]: ../public/index.html
 [privacy]: ../public/privacy/index.html
 [gallery]: ../public/media/
-[originals]: https://github.com/4ndrs/anitrack/tree/b240d32053909877f775f53f2f510505cdf1514c/docs/previews
-[manual]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#connect-to-anilist
-[sync]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#sync-and-offline-edits
-[viewer]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/src/sync.rs#L860-L882
-[refresh]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/src/sync.rs#L669-L755
-[add]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#find-and-add-anime
-[delete]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#delete-an-entry
-[local]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#personal-data-and-backups
-[gpl]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/README.md#license
-[pacing]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/src/sync.rs#L299-L384
-[search]: https://github.com/4ndrs/anitrack/blob/cb25001daf2c816d620e9dee6a0d2d1e84a58186/src/sync.rs#L390-L441
+[originals]: https://github.com/4ndrs/anitrack/tree/e8097af0e88d03b193290306606ff85fa86a8a4f/docs/previews
+[manual]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#connect-to-anilist
+[sync]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#sync-and-offline-edits
+[viewer]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/src/sync.rs#L269-L304
+[refresh]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/src/sync.rs#L969-L1046
+[add]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#find-and-add-anime
+[delete]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#delete-an-entry
+[local]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#personal-data-and-backups
+[gpl]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/README.md#license
+[pacing]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/src/sync.rs#L623-L684
+[search]: https://github.com/4ndrs/anitrack/blob/e8097af0e88d03b193290306606ff85fa86a8a4f/src/sync.rs#L719-L745
