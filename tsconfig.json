@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "rewriteRelativeImportExtensions": true,
+    "strict": true
+  },
+  "include": ["api/**/*.ts", "signin/**/*.ts"]
+}
