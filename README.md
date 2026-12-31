@@ -23,8 +23,8 @@ to it from a desktop release.
 
 ## Check changes
 
-The tests use Node.js 24 and Playwright's WebKit browser. From the repository
-root, run
+The tests use Node.js 24 (24.2 or later in that series) and Playwright's
+WebKit browser. From the repository root, run
 
 ```sh
 npm ci --ignore-scripts
@@ -52,7 +52,7 @@ See [working on the site](AGENTS.md) for review steps.
 ## Try browser sign-in locally
 
 Use the [desktop trial](https://github.com/4ndrs/anitrack/issues/64) and
-Node.js 24.2 or newer. From this checkout run
+Node.js 24.2 or later in the 24.x series. From this checkout run
 
 ```sh
 npm ci --ignore-scripts

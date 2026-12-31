@@ -64,15 +64,45 @@ Use canonical unpadded base64url for both keys and the public pin. Keep
 the same keys across all function instances. Never place secrets in
 `public/`, a repository, build output, logs, analytics or traces.
 
-For a future [Vercel Node.js build](https://vercel.com/docs/functions/runtimes/node-js),
-retain `public/` as the static output. Include `api/signin/`, the imported
-`signin/` modules, `tsconfig.json`, `package.json` and the lockfile in the
-build input. Exclude the loopback harness, tests and prototypes. Replace
-the static-only empty install command with `npm ci --ignore-scripts`,
-including build dependencies. Scope static headers to the static site.
-A blanket `form-action 'none'` or `no-referrer` policy can break the form.
-Verify the deployed API keeps its own nonce CSP, no-store, no CORS and
-same-origin referrers on the form only. Use synthetic markers throughout.
+## Build and verify the disabled site
+
+Use a clean checkout of the reviewed commit. [package.json](../package.json)
+pins the Vercel runtime to Node.js 24.x to match CI. Use at least 24.2
+within that series for local checks. Run the
+[offline tests](../README.md#check-changes) first. They exercise the upload
+rules with Git, check the header patterns and call all five entry points
+with synthetic settings. They cannot verify the host's routing.
+
+[vercel.json](../vercel.json) uses the repository root, no framework and
+`public/` for static output. The install runs
+`npm ci --include=dev --ignore-scripts` so TypeScript can check the build
+even in production. `npx --no-install tsc --noEmit` leaves the static files
+untouched. The [Node.js functions](https://vercel.com/docs/functions/runtimes/node-js)
+need both `libsodium-wrappers` and its locked dependency `libsodium`.
+
+1. Check the [upload allowlist](../.vercelignore) whenever adding a file.
+   The [Vercel CLI](https://vercel.com/docs/deployments/vercel-ignore)
+   checks directory names without trailing slashes. Review the selected
+   files before uploading. Expect only the listed static files, five API
+   entries, four shared modules, package manifests, TypeScript config and
+   Vercel config. Exclude local trials, tests, docs, prototypes, environment
+   files and private assets. Use a clean copy of those inputs for local
+   builds since the upload filter may not apply to a local build.
+2. Before a separately approved deployment, record the current static
+   deployment for rollback. Verify the project root and build settings
+   against the checked-in config. Keep the source switch set to `false`
+   and `ANITRACK_BROWSER_SIGNIN` unset. Never copy production secrets into
+   local builds or previews. Inspect the build output for only the
+   approved static assets and five functions with their runtime dependencies.
+   Stop on any missing or unexpected files.
+3. After deployment, check `/`, `/privacy`, the gallery and image links.
+   Compare the four static headers with `vercel.json`. Check that requests
+   for `/signin/trial.ts`, `/package.json` and an unknown API path return 404.
+4. Send an empty POST to `start`, GET and POST to `browser/begin` and GET
+   to `callback`, `finish` and `canceled` under `/api/signin/`. Expect empty
+   404 responses with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
+   no cookies, no CORS grant and the handler's own restrictive CSP. Check
+   that no static policy was added. Never use real authorization data.
 
 ## Before activation
 
@@ -86,6 +116,9 @@ same-origin referrers on the form only. Use synthetic markers throughout.
   Update the [privacy notice](../public/privacy/index.html) for token
   handling, maintainer access, cookies, hosting logs, ciphertext in history,
   process arguments and clipboard tools, and how to revoke AniList access.
+- With synthetic data in a separately approved test, verify that the
+  form retains its nonce CSP and same-origin referrer policy. Static
+  `form-action 'none'` or `no-referrer` headers can break submission.
 - Verify platform abuse limits across instances, headers and cookies in
   browsers, and macOS and Linux app delivery, fallback, cancellation,
   account review and offline edits. Offline WebKit tests use intercepted
@@ -94,7 +127,10 @@ same-origin referrers on the form only. Use synthetic markers throughout.
 
 ## Rollback
 
-Block the API at the platform and restore the static-only deployment.
+If the disabled deployment fails verification, restore the recorded
+static-only deployment and recheck the pages, headers and API 404s.
+
+After activation, block the API at the platform and restore the static site.
 Remove the enable setting and deploy a disabled build before reopening
 routes. Verify starts and callbacks return 404. Stop new desktop attempts,
 let outstanding replies expire and keep manual sign-in available.
