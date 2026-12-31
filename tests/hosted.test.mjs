@@ -21,18 +21,26 @@ const config = () => ({
   ANITRACK_SIGNING_SEED: random()
 });
 
-test('all Vercel routes are disabled in this build, even with synthetic production settings', async (t) => {
-  t.mock.property(process, 'env', config());
-  for (const route of ['start', 'browser/begin', 'callback', 'finish', 'canceled']) {
+test('production opt-in serves the five Vercel routes with a simulated AniList exchange', async (t) => {
+  const env = config();
+  const a = await prepare(env);
+  t.mock.property(process, 'env', env);
+  const send = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ access_token: random(), token_type: 'Bearer' }));
+  async function request(route, req = new Request(base + route)) {
     const { default: handler } = await import('../api/signin/' + route + '.ts');
-    const req = new Request(base + route, { method: route === 'start' ? 'POST' : 'GET' });
     const res = await handler.fetch(req);
-    assert.equal(res.status, 404);
     assert.equal(res.headers.get('cache-control'), 'no-store');
-    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
-    assert.equal(res.headers.get('set-cookie'), null);
-    assert.equal(await res.text(), '');
+    return res;
   }
+  assert.equal((await request('start', attempt().start())).status, 200);
+  assert.equal((await request('browser/begin')).status, 200);
+  const reply = await request('callback', a.request());
+  assert.equal(reply.status, 200);
+  assert.ok((await reply.text()).includes('<output>' + a.number + '</output>'));
+  assert.equal((await request('finish')).status, 410);
+  assert.equal((await request('canceled')).status, 200);
+  assert.equal(send.mock.callCount(), 1);
 });
 
 function attempt() {
@@ -47,7 +55,7 @@ function attempt() {
   return { id, key, keys, start };
 }
 
-test('even an approved build rejects previews, wrong origins and incomplete configuration', async () => {
+test('production rejects previews, wrong origins and incomplete configuration', async () => {
   const env = config();
   const { start } = attempt();
   const send = async () => assert.fail();

@@ -9,7 +9,7 @@ For downloads and setup, see the [desktop installation guide](https://github.com
 Open [public/index.html](public/index.html) in a browser. The static site
 in `public/` needs no build step. The screenshots open as ordinary image
 links if JavaScript is unavailable. The [browser sign-in functions](#hosted-browser-sign-in)
-are separate and disabled.
+are separate and disabled by default.
 
 The icon and screenshots are from the
 [AniTrack desktop repository](https://github.com/4ndrs/anitrack/tree/b240d32053909877f775f53f2f510505cdf1514c)
@@ -100,8 +100,11 @@ signing key supplied by the sample server at startup. It uses the
 
 ## Hosted browser sign-in
 
-**Disabled in this build.** Keep using manual sign-in for real accounts.
-The five [Vercel functions](api/signin/) return 404. Deployment, provider
-registration and activation each need separate approval. See the
-[configuration, data flow and rollback plan](docs/hosted-sign-in.md) and
-the [security review](https://github.com/4ndrs/anitrack.4ndrs.dev/pull/16).
+The five [Vercel functions](api/signin/) return 404 by default. Only a
+production deployment with explicit opt-in and complete credentials can
+serve sign-in requests. The desktop build must also trust the matching
+public key. Users can still enter their own client ID and token.
+
+Deployment and activation require separate approval. See the
+[configuration, data flow and rollback plan](docs/hosted-sign-in.md)
+and [sign-in design](docs/browser-sign-in.md).

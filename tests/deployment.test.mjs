@@ -54,3 +54,18 @@ test('static response policies cover pages and assets and leave API policies to 
   for (const route of routes)
     assert.deepEqual(headers('/api/signin/' + route), []);
 });
+
+test('all Vercel routes return empty 404s by default', async (t) => {
+  t.mock.property(process, 'env', {});
+  const base = 'https://anitrack.4ndrs.dev/api/signin/';
+  for (const route of routes) {
+    const { default: handler } = await import('../api/signin/' + route + '.ts');
+    const req = new Request(base + route, { method: route === 'start' ? 'POST' : 'GET' });
+    const res = await handler.fetch(req);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(res.headers.get('set-cookie'), null);
+    assert.equal(await res.text(), '');
+  }
+});

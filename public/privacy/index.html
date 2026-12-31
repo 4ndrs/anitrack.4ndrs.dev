@@ -15,7 +15,7 @@
   </header>
 
   <main>
-    <time datetime="2026-12-30">Last updated December 30, 2026</time>
+    <time datetime="2026-12-31">Last updated December 31, 2026</time>
     <h1>Privacy</h1>
     <p>AniTrack keeps a copy of your library on your computer and syncs directly
       with AniList. Your library never passes through this website. When you
@@ -60,9 +60,9 @@
 
     <section id="browser-sign-in">
       <h2>Browser sign-in</h2>
-      <p><strong>Browser sign-in isn’t available yet.</strong> I’m working on
-        an optional way to connect without pasting a token. Here’s how I plan
-        to handle your information.</p>
+      <p>If your version of AniTrack offers <strong>Sign in with AniList</strong>,
+        you can use your browser to connect. If you enter a client ID and
+        token yourself, this website stays out of the sign-in process.</p>
 
       <h3>What passes through this website</h3>
       <p>AniTrack sends a random ID and a temporary public key for each sign-in.
@@ -96,8 +96,9 @@
         revoking access. Deleting the database loses unsent edits for all accounts.</p>
       <ol>
         <li><strong>Revoke access.</strong> In <a href="https://anilist.co/settings/apps">AniList’s Apps settings</a>,
-          revoke the app you authorized. Look for the name you gave it when
-          you registered it. This stops access but leaves local copies in place.</li>
+          look for the app name AniList showed when you approved access.
+          If you registered your own app, look for the name you gave it.
+          Revoking access leaves local copies in place.</li>
         <li><strong>Remove the saved login.</strong> Quit AniTrack. In Keychain Access
           on macOS or your keyring manager on Linux, remove only the credential
           for service <code>anitrack</code> and account <code>anilist</code>.</li>

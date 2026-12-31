@@ -1,10 +1,10 @@
 # Hosted browser sign-in
 
-**Disabled.** Keep the static deployment unchanged. Deployment, AniList
-registration and activation each need separate approval. The
+**Off by default.** Deployment, AniList registration and activation each
+need separate approval. The
 [security review](https://github.com/4ndrs/anitrack.4ndrs.dev/pull/16)
 and [provider review](https://github.com/4ndrs/anitrack.4ndrs.dev/issues/11)
-track the outstanding decisions. Manual sign-in and direct sync remain available.
+record the rollout decisions. Manual sign-in and direct sync remain available.
 
 ## Request flow
 
@@ -44,11 +44,12 @@ They need no database, shared process, account lookup or redemption service.
    waiting app can enforce single acceptance. Cancellation cannot revoke
    an issued grant.
 
-## Configuration for a future approved build
+## Production configuration
 
-The [entry point](../signin/deployment.ts) has a source switch set to
-`false`. A separately reviewed build must opt in. Even then the
-[handler](../signin/hosted.ts) requires the exact HTTPS origin,
+The five [entry points](../api/signin/) load the same
+[deployment module](../signin/deployment.ts). Without explicit opt-in
+they return empty 404 responses. The [handler](../signin/hosted.ts)
+requires the exact HTTPS origin,
 [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables)
 `VERCEL_ENV` and `VERCEL_TARGET_ENV` both set to `production`, and all the
 settings below. Never provide real settings to previews, tests or local builds.
@@ -88,11 +89,11 @@ need both `libsodium-wrappers` and its locked dependency `libsodium`.
    Vercel config. Exclude local trials, tests, docs, prototypes, environment
    files and private assets. Use a clean copy of those inputs for local
    builds since the upload filter may not apply to a local build.
-2. Before a separately approved deployment, record the current static
+2. Before a separately approved deployment, record the current disabled
    deployment for rollback. Verify the project root and build settings
-   against the checked-in config. Keep the source switch set to `false`
-   and `ANITRACK_BROWSER_SIGNIN` unset. Never copy production secrets into
-   local builds or previews. Inspect the build output for only the
+   against the checked-in config. Leave `ANITRACK_BROWSER_SIGNIN`
+   unset. Never copy production secrets into local builds or previews.
+   Inspect the build output for only the
    approved static assets and five functions with their runtime dependencies.
    Stop on any missing or unexpected files.
 3. After deployment, check `/`, `/privacy`, the gallery and image links.
@@ -106,16 +107,12 @@ need both `libsodium-wrappers` and its locked dependency `libsodium`.
 
 ## Before activation
 
-- Demonstrate AniList rejects omitted or wrong verifiers, substituted
-  codes and reused grants. A successful exchange cannot establish PKCE
-  enforcement. Cookies and state cannot establish code ownership. Copied
-  cookies can replay requests and concurrent exchanges can race.
-- Confirm the exact redirect and denial behavior. Review access, retention
-  and redaction for Vercel logs. Synthetic GETs exposed query fields
-  including code and state. Cleaning the address bar cannot undo this.
-  Update the [privacy notice](../public/privacy/index.html) for token
-  handling, maintainer access, cookies, hosting logs, ciphertext in history,
-  process arguments and clipboard tools, and how to revoke AniList access.
+- Use the [recorded provider decision](browser-sign-in.md#what-we-verified).
+  Keep the S256 challenge and verifier on each exchange. Never retry a
+  failed exchange or log provider payloads. Treat callback URLs as sensitive.
+  Vercel logs can contain code and state even after the browser replaces
+  the URL. Restrict log access, review retention and redaction, and verify
+  the [privacy notice](../public/privacy/index.html) covers these limits.
 - With synthetic data in a separately approved test, verify that the
   form retains its nonce CSP and same-origin referrer policy. Static
   `form-action 'none'` or `no-referrer` headers can break submission.
@@ -125,12 +122,25 @@ need both `libsodium-wrappers` and its locked dependency `libsodium`.
   requests and the browser cookie jar. They cannot verify hosted routing,
   automatic cross-site cookie transmission or OS handlers.
 
+## Activate after explicit approval
+
+1. Verify the disabled deployment and save its rollback reference. Confirm
+   the registered callback, the desktop public pin and the platform limits.
+2. Set `ANITRACK_BROWSER_SIGNIN=enabled` for production only. Deploy the
+   reviewed revision again. Changing an environment setting alone leaves
+   existing deployments untouched.
+3. On the canonical domain, start an attempt with a temporary desktop key
+   and check that the returned signing key matches the desktop pin. Cancel
+   before authorization unless a live test is approved. Verify previews and
+   alternate domains still reject sign-in. Roll back on any mismatch.
+
 ## Rollback
 
 If the disabled deployment fails verification, restore the recorded
-static-only deployment and recheck the pages, headers and API 404s.
+disabled deployment and recheck the pages, headers and API 404s.
 
-After activation, block the API at the platform and restore the static site.
+After activation, block the API at the platform and restore the verified
+disabled deployment.
 Remove the enable setting and deploy a disabled build before reopening
 routes. Verify starts and callbacks return 404. Stop new desktop attempts,
 let outstanding replies expire and keep manual sign-in available.
