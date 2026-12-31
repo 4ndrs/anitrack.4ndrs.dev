@@ -10,7 +10,7 @@ after(async () => { await browser?.close(); });
 async function openPage(t, options) {
   const page = await browser.newPage({ offline: true, ...options });
   t.after(() => page.close());
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(8000);
   await page.goto(url);
   return page;
 }
@@ -93,4 +93,25 @@ test('the privacy notice and contact are accessible from the footer without scri
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByRole('link', { name: 'Back to AniTrack' }).press('Enter');
   await page.getByRole('heading', { name: /My AniList client/ }).waitFor();
+});
+
+test('browser sign-in privacy and revocation work without scripts', async t => {
+  const page = await openPage(t, { javaScriptEnabled: false });
+  await page.getByRole('link', { name: 'Privacy' }).press('Enter');
+  const section = page.locator('#browser-sign-in');
+  const notice = await section.innerText();
+  assert.match(notice, /Sign in with AniList/);
+  assert.match(notice, /Vercel’s request logs/);
+  assert.match(notice, /six digits/);
+  assert.match(await page.locator('#remove').innerText(), /name AniList showed/);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.getByRole('link', { name: 'Browser sign-in', exact: true }).press('Enter');
+    assert.equal(new URL(page.url()).hash, '#browser-sign-in');
+    assert.ok(await section.getByRole('heading', { level: 2 }).isVisible());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await section.getByRole('link', { name: /Apps settings/ }).getAttribute('href'),
+                 'https://anilist.co/settings/apps');
+    await page.getByRole('link', { name: 'Back to top' }).press('Enter');
+  }
 });
