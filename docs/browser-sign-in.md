@@ -10,7 +10,7 @@ in the app before saving. Manual token entry remains available.
 
 Only the waiting AniTrack instance can open the reply. Vercel handles the
 browser callback without a database. AniTrack needs no HTTP listener.
-**Browser sign-in stays disabled.** Deployment and activation require separate approval.
+**Browser sign-in is off by default.** Deployment and activation require separate approval.
 
 ## What we verified
 
@@ -18,19 +18,20 @@ browser callback without a database. AniTrack needs no HTTP listener.
   on both denial and approval. The approved code exchanged successfully
   with a verifier, and AniTrack queried [Viewer][viewer] directly. The
   trial did not save the login or sync the library. AniList may retain
-  the grant. The hosted redirect and provider enforcement of
-  [PKCE][pkce] remain unverified, as do code lifetime and single use.
+  the grant. An isolated desktop test also completed the hosted redirect,
+  restored the saved login after restart and synced the library read-only.
   [AniList's guide][auth] describes broad, year-long access without scopes
   or refresh tokens. Its [code grant][grant] and [published source][source]
   describe a code in the redirect query and a client secret for exchange.
-- **Rollout blocker.** Valid state and cookies bind a browser session,
-  but they cannot prove that a code was issued for that session. A leaked
-  code could be substituted into a different valid session unless AniList
-  enforces PKCE or an equivalent binding. A successful exchange with a
-  correct verifier alone cannot establish enforcement. Demonstrate rejection
-  of omitted and wrong verifiers and a substituted code in separately
-  approved provider tests. Keep the feature disabled until that binding
-  is verified. [OAuth Security BCP §2.1.1][bcp]
+- **[Decision for rollout](https://github.com/4ndrs/anitrack.4ndrs.dev/issues/22).**
+  Use AniList’s authorization code flow and keep sending an S256 challenge
+  and verifier. We accept the remaining risk without assuming AniList
+  enforces [PKCE][pkce], a particular code lifetime or single use.
+  The cookie and state match the browser to the attempt. They cannot prove
+  which attempt received the code. Immediate exchange reduces the time an
+  unused code is exposed. A leaked code could still be substituted before
+  exchange. The [offline tests](../tests/hosted.test.mjs) model both kinds
+  of provider. See [OAuth Security BCP §2.1.1][bcp].
 - **Hosting exposure.** A synthetic preview GET exposed `code` and
   `state` in Vercel runtime logs. The synthetic POST body was absent from
   the logs inspected. Retention and pre-storage redaction remain unverified.
@@ -101,8 +102,8 @@ invalidates delivery and cannot revoke a grant already issued by AniList.
 
 ## Before rollout
 
-- Resolve the [provider review][terms], verify the exact hosted redirect
-  and provider code binding, and obtain separate approval for deployment
+- Resolve the [provider review][terms], check the registered redirect
+  and obtain separate approval for deployment
   and activation. Test denial, malformed and oversized inputs, wrong
   cookies and origins, expiry, concurrent callbacks, replay, key mismatch,
   account mismatch, cancellation, back navigation and provider failures

@@ -5,7 +5,7 @@ import { page } from './pages.ts';
 const origin = 'https://anitrack.4ndrs.dev';
 const redirect = origin + prefix + 'callback';
 
-export const disabled = () => protect(new Response(null, { status: 404 }));
+const disabled = () => protect(new Response(null, { status: 404 }));
 
 export function hosted(env: NodeJS.ProcessEnv, send: typeof fetch, now = Date.now) {
   const {

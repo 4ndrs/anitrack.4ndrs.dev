@@ -93,6 +93,11 @@ test('browser sign-in privacy and revocation work without scripts', async t => {
   const page = await openPage(t, { javaScriptEnabled: false });
   await page.getByRole('link', { name: 'Privacy' }).press('Enter');
   const section = page.locator('#browser-sign-in');
+  const notice = await section.innerText();
+  assert.match(notice, /Sign in with AniList/);
+  assert.match(notice, /Vercel’s request logs/);
+  assert.match(notice, /six digits/);
+  assert.match(await page.locator('#remove').innerText(), /name AniList showed/);
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 720 });
     await page.getByRole('link', { name: 'Browser sign-in', exact: true }).press('Enter');
